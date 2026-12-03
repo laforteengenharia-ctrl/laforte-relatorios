@@ -797,15 +797,15 @@ const NOME_PASTA_CUSTOS_EMPRESA = "Custos da Empresa";
 const NOME_PLANILHA_CUSTOS_EMPRESA = "Custos da Empresa";
 const NOME_PASTA_COMPROVANTES_EMPRESA = "Comprovantes";
 const CATEGORIAS_CUSTO_EMPRESA = [
-  "Escritório/Administrativo",
   "Contabilidade/Jurídico",
-  "Veículos/Transporte",
+  "Equipamentos",
+  "Escritório/Administrativo",
   "Folha administrativa",
   "Impostos e taxas",
-  "Sistemas/Software",
   "Marketing",
-  "Equipamentos",
   "Outros",
+  "Sistemas/Software",
+  "Veículos/Transporte",
 ];
 // Formato atual da aba "Lançamentos" — colunas novas (7 a 14) adicionadas em
 // 27/11/2026 para suportar fornecedor/NF, vencimento/pagamento, recorrência e
@@ -830,9 +830,9 @@ const COLUNAS_CUSTO_EMPRESA = [
 // vazio = conta avulsa, sem vínculo com nenhum contrato do sistema).
 const CATEGORIAS_CONTA_RECEBER = [
   "Faturamento de contrato",
+  "Outras receitas",
   "Reembolso",
   "Venda de material/equipamento",
-  "Outras receitas",
 ];
 const COLUNAS_CONTA_RECEBER = [
   "ID", "Descrição", "Categoria", "Contrato Número", "Contrato Nome", "Cliente",
@@ -2431,7 +2431,7 @@ function acharPeriodoMedicao(dados) {
 function categoriaDaDescricao(descricao) {
   const chave = normalizarTexto(descricao);
   if (chave === "tercerizados" || chave === "terceirizados") return "Terceirizados";
-  const categorias = ["Alvenaria", "Concreto", "Ferro", "Aço", "Pintura", "Serviços Gerais", "Hidráulica", "Impermeabilização", "Madeira", "Esquadrias", "Serralheria", "Móveis", "Elétrica", "Ferramentas", "Segurança/EPI", "Combustível", "Alimentação", "Mão de obra", "Aluguel", "Impostos", "Terceirizados", "Outros"];
+  const categorias = ["Aço", "Alimentação", "Aluguel", "Alvenaria", "Combustível", "Concreto", "Elétrica", "Esquadrias", "Ferramentas", "Ferro", "Hidráulica", "Impermeabilização", "Impostos", "Madeira", "Mão de obra", "Móveis", "Outros", "Pintura", "Segurança/EPI", "Serralheria", "Serviços Gerais", "Terceirizados"];
   for (let i = 0; i < categorias.length; i += 1) {
     if (normalizarTexto(categorias[i]) === chave) return categorias[i];
   }

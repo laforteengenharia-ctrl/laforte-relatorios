@@ -8,43 +8,43 @@ import "./GestaoCustos.css";
 // Precisa ficar em sincronia com a mesma lista em CustosFrente.jsx,
 // CustosContrato.jsx e GoogleAppsScript_Code.gs (custos de obra).
 const CATEGORIAS_CUSTO = [
-  "Alvenaria",
-  "Concreto",
-  "Ferro",
   "Aço",
-  "Pintura",
-  "Serviços Gerais",
+  "Alimentação",
+  "Aluguel",
+  "Alvenaria",
+  "Combustível",
+  "Concreto",
+  "Elétrica",
+  "Esquadrias",
+  "Ferramentas",
+  "Ferro",
   "Hidráulica",
   "Impermeabilização",
-  "Madeira",
-  "Esquadrias",
-  "Serralheria",
-  "Móveis",
-  "Elétrica",
-  "Ferramentas",
-  "Segurança/EPI",
-  "Combustível",
-  "Alimentação",
-  "Mão de obra",
-  "Aluguel",
   "Impostos",
-  "Terceirizados",
+  "Madeira",
+  "Mão de obra",
+  "Móveis",
   "Outros",
+  "Pintura",
+  "Segurança/EPI",
+  "Serralheria",
+  "Serviços Gerais",
+  "Terceirizados",
 ];
 
 // Categorias das despesas gerais da empresa (não ligadas a obra nenhuma) —
 // precisa ficar em sincronia com CATEGORIAS_CUSTO_EMPRESA em
 // GoogleAppsScript_Code.gs.
 const CATEGORIAS_CUSTO_EMPRESA = [
-  "Escritório/Administrativo",
   "Contabilidade/Jurídico",
-  "Veículos/Transporte",
+  "Equipamentos",
+  "Escritório/Administrativo",
   "Folha administrativa",
   "Impostos e taxas",
-  "Sistemas/Software",
   "Marketing",
-  "Equipamentos",
   "Outros",
+  "Sistemas/Software",
+  "Veículos/Transporte",
 ];
 
 // Categorias de "Contas a Receber" (aba irmã de Custo empresa, 27/11/2026) —
@@ -52,9 +52,9 @@ const CATEGORIAS_CUSTO_EMPRESA = [
 // GoogleAppsScript_Code.gs.
 const CATEGORIAS_CONTA_RECEBER = [
   "Faturamento de contrato",
+  "Outras receitas",
   "Reembolso",
   "Venda de material/equipamento",
-  "Outras receitas",
 ];
 
 function formatarMoeda(valor) {
