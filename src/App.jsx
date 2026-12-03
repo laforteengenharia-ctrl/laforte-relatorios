@@ -15,6 +15,7 @@ const CustosFrente = lazy(() => import("./pages/Custos/CustosFrente"));
 const CustosContrato = lazy(() => import("./pages/Custos/CustosContrato"));
 const MedicaoContrato = lazy(() => import("./pages/MedicaoContrato/MedicaoContrato"));
 const GestaoCustos = lazy(() => import("./pages/GestaoCustos/GestaoCustos"));
+const Orcamentos = lazy(() => import("./pages/Orcamentos/Orcamentos"));
 const Usuarios = lazy(() => import("./pages/Usuarios/Usuarios"));
 const Login = lazy(() => import("./pages/Login/Login"));
 const Backup = lazy(() => import("./pages/Backup/Backup"));
@@ -548,6 +549,9 @@ function App() {
 
       case "gestao_custos":
         return <GestaoCustos abrirCustosDoContrato={abrirCustosDoContratoNaGestao} />;
+
+      case "orcamentos":
+        return <Orcamentos />;
 
       case "fotos":
         return renderFotos();
