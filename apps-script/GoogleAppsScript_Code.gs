@@ -993,13 +993,38 @@ function obterAbaEntradaMensal(planilha) {
   return aba;
 }
 
+// SpreadsheetApp.openById() volta e meia falha de forma passageira com algo
+// como "O serviço Planilhas apresentou falha ao acessar o documento com o
+// código ..." — instabilidade momentânea do lado do Google, não um problema
+// real com o arquivo (visto por um usuário em 03/12/2026 ao importar uma
+// nota fiscal: 9 de 10 itens foram lançados normalmente e só um esbarrou
+// nisso). Sem isso, o erro subia na hora e a pessoa precisava clicar de
+// novo manualmente. Tenta abrir de novo algumas vezes, com uma pausa curta
+// e crescente entre as tentativas, antes de desistir e deixar o erro subir
+// (o LockService que envolve quem chama esta função já espera até 30s para
+// conseguir o lock, então essas pausas extras — no máximo ~1,2s somadas —
+// não arriscam estourar esse tempo).
+function abrirPlanilhaComRetentativa(idArquivo, tentativas) {
+  tentativas = tentativas || 3;
+  let ultimoErro = null;
+  for (let tentativa = 1; tentativa <= tentativas; tentativa += 1) {
+    try {
+      return SpreadsheetApp.openById(idArquivo);
+    } catch (erro) {
+      ultimoErro = erro;
+      if (tentativa < tentativas) Utilities.sleep(400 * tentativa);
+    }
+  }
+  throw ultimoErro;
+}
+
 function localizarOuCriarPlanilhaCustosEmpresa() {
   const pasta = localizarOuCriarPastaCustosEmpresa();
   const arquivos = pasta.getFilesByName(NOME_PLANILHA_CUSTOS_EMPRESA);
   while (arquivos.hasNext()) {
     const arquivo = arquivos.next();
     if (arquivo.getMimeType() === MimeType.GOOGLE_SHEETS) {
-      const planilhaExistente = SpreadsheetApp.openById(arquivo.getId());
+      const planilhaExistente = abrirPlanilhaComRetentativa(arquivo.getId());
       garantirColunasCustosEmpresa(planilhaExistente.getSheets()[0]);
       return planilhaExistente;
     }
@@ -2586,7 +2611,7 @@ function localizarOuCriarPlanilhaCustos(pastaCustos, nomeBase) {
   const arquivos = pastaBase.getFilesByName(nomeBase);
   while (arquivos.hasNext()) {
     const arquivo = arquivos.next();
-    if (arquivo.getMimeType() === MimeType.GOOGLE_SHEETS) return SpreadsheetApp.openById(arquivo.getId());
+    if (arquivo.getMimeType() === MimeType.GOOGLE_SHEETS) return abrirPlanilhaComRetentativa(arquivo.getId());
   }
   const planilha = SpreadsheetApp.create(nomeBase);
   DriveApp.getFileById(planilha.getId()).moveTo(pastaBase);
