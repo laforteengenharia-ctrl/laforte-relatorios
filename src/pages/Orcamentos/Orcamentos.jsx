@@ -24,6 +24,13 @@ function formatarNumero(valor, casas = 2) {
   }).format(Number(valor) || 0);
 }
 
+function formatarPercentual(valor, casas = 2) {
+  return new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: casas,
+  }).format(Number(valor) || 0) + "%";
+}
+
 function formatarDataHora(dataIso) {
   if (!dataIso) return "—";
   const data = new Date(dataIso);
@@ -225,8 +232,13 @@ export default function Orcamentos() {
   const [valorUnitarioItem, setValorUnitarioItem] = useState("");
   const [erroItemFormulario, setErroItemFormulario] = useState("");
 
+  const [memoriaCalculoItem, setMemoriaCalculoItem] = useState("");
+
   const [editandoItemChave, setEditandoItemChave] = useState(null);
   const [edicaoItemForm, setEdicaoItemForm] = useState(null);
+
+  // ------------------- CURVA ABC (recolhida por padrão) -------------------
+  const [curvaAbcVisivel, setCurvaAbcVisivel] = useState(false);
 
   // =====================================================
   // CARREGAR LISTA DE ORÇAMENTOS SALVOS
@@ -236,7 +248,10 @@ export default function Orcamentos() {
     setCarregandoOrcamentos(true);
     setErroOrcamentos("");
     const [respostaOrcamentos, respostaItens] = await Promise.all([
-      supabase.from("orcamentos").select("id,nome,observacao,created_at,updated_at").order("updated_at", { ascending: false }),
+      supabase
+        .from("orcamentos")
+        .select("id,nome,observacao,bdi_percentual,impostos_percentual,created_at,updated_at")
+        .order("updated_at", { ascending: false }),
       supabase.from("orcamento_itens").select("orcamento_id,quantidade,valor_unitario"),
     ]);
 
@@ -250,18 +265,23 @@ export default function Orcamentos() {
 
     const totaisPorOrcamento = new Map();
     (respostaItens.data || []).forEach((item) => {
-      const atual = totaisPorOrcamento.get(item.orcamento_id) || { total: 0, quantidadeItens: 0 };
-      atual.total += Number(item.quantidade) * Number(item.valor_unitario);
+      const atual = totaisPorOrcamento.get(item.orcamento_id) || { custoDireto: 0, quantidadeItens: 0 };
+      atual.custoDireto += Number(item.quantidade) * Number(item.valor_unitario);
       atual.quantidadeItens += 1;
       totaisPorOrcamento.set(item.orcamento_id, atual);
     });
 
     setOrcamentos(
-      (respostaOrcamentos.data || []).map((orcamento) => ({
-        ...orcamento,
-        total: totaisPorOrcamento.get(orcamento.id)?.total || 0,
-        quantidadeItens: totaisPorOrcamento.get(orcamento.id)?.quantidadeItens || 0,
-      }))
+      (respostaOrcamentos.data || []).map((orcamento) => {
+        const custoDireto = totaisPorOrcamento.get(orcamento.id)?.custoDireto || 0;
+        const percentualExtra = (Number(orcamento.bdi_percentual) || 0) + (Number(orcamento.impostos_percentual) || 0);
+        return {
+          ...orcamento,
+          custoDireto,
+          total: custoDireto * (1 + percentualExtra / 100),
+          quantidadeItens: totaisPorOrcamento.get(orcamento.id)?.quantidadeItens || 0,
+        };
+      })
     );
     setCarregandoOrcamentos(false);
   }
@@ -304,17 +324,25 @@ export default function Orcamentos() {
   // =====================================================
 
   function iniciarNovoOrcamento() {
-    setOrcamentoAberto({ id: null, nome: "", observacao: "" });
+    setOrcamentoAberto({ id: null, nome: "", observacao: "", bdiPercentual: "0", impostosPercentual: "0" });
     setItensOrcamento([]);
     setErroSalvarOrcamento("");
     setGrupoItem("");
+    setCurvaAbcVisivel(false);
     resetarFormularioItem();
   }
 
   async function abrirOrcamento(orcamento) {
-    setOrcamentoAberto({ id: orcamento.id, nome: orcamento.nome, observacao: orcamento.observacao || "" });
+    setOrcamentoAberto({
+      id: orcamento.id,
+      nome: orcamento.nome,
+      observacao: orcamento.observacao || "",
+      bdiPercentual: String(orcamento.bdi_percentual ?? 0),
+      impostosPercentual: String(orcamento.impostos_percentual ?? 0),
+    });
     setErroSalvarOrcamento("");
     setGrupoItem("");
+    setCurvaAbcVisivel(false);
     resetarFormularioItem();
     setCarregandoItensOrcamento(true);
     const { data, error } = await supabase
@@ -335,6 +363,7 @@ export default function Orcamentos() {
           unidade: item.unidade || "un",
           quantidade: Number(item.quantidade) || 0,
           valor_unitario: Number(item.valor_unitario) || 0,
+          memoria_calculo: item.memoria_calculo || "",
         }))
       );
     }
@@ -355,6 +384,7 @@ export default function Orcamentos() {
     setUnidadeItem("un");
     setQuantidadeItem("1");
     setValorUnitarioItem("");
+    setMemoriaCalculoItem("");
     setErroItemFormulario("");
   }
 
@@ -395,6 +425,7 @@ export default function Orcamentos() {
         unidade: unidadeItem.trim() || "un",
         quantidade,
         valor_unitario: valorUnitario,
+        memoria_calculo: memoriaCalculoItem.trim(),
       },
     ]);
     resetarFormularioItem();
@@ -408,6 +439,7 @@ export default function Orcamentos() {
       unidade: item.unidade || "",
       quantidade: String(item.quantidade ?? ""),
       valor_unitario: String(item.valor_unitario ?? ""),
+      memoria_calculo: item.memoria_calculo || "",
     });
   }
 
@@ -430,7 +462,15 @@ export default function Orcamentos() {
     setItensOrcamento((atual) =>
       atual.map((item) =>
         item.chaveLocal === chaveLocal
-          ? { ...item, grupo, descricao, unidade: edicaoItemForm.unidade.trim() || "un", quantidade, valor_unitario: valorUnitario }
+          ? {
+              ...item,
+              grupo,
+              descricao,
+              unidade: edicaoItemForm.unidade.trim() || "un",
+              quantidade,
+              valor_unitario: valorUnitario,
+              memoria_calculo: edicaoItemForm.memoria_calculo.trim(),
+            }
           : item
       )
     );
@@ -493,6 +533,31 @@ export default function Orcamentos() {
     return lista;
   }, [itensOrcamento]);
 
+  // BDI e impostos (percentuais sobre o custo direto, como em licitações
+  // públicas/ORSE) — calculados ao vivo conforme o usuário digita, sem
+  // esperar salvar.
+  const bdiPercentualNumero = Number(orcamentoAberto?.bdiPercentual) || 0;
+  const impostosPercentualNumero = Number(orcamentoAberto?.impostosPercentual) || 0;
+  const valorBdiOrcamentoAberto = totalOrcamentoAberto * (bdiPercentualNumero / 100);
+  const valorImpostosOrcamentoAberto = totalOrcamentoAberto * (impostosPercentualNumero / 100);
+  const totalComBdiEImpostos = totalOrcamentoAberto + valorBdiOrcamentoAberto + valorImpostosOrcamentoAberto;
+
+  // Curva ABC — itens ranqueados por valor (decrescente), com participação e
+  // acumulado sobre o custo direto, classificados em A (até 80% acumulado),
+  // B (até 95%) e C (o restante) — mesmo critério clássico usado em obras.
+  const curvaAbc = useMemo(() => {
+    const itensComValor = itensOrcamento.map((item) => ({ ...item, valorTotalItem: item.quantidade * item.valor_unitario }));
+    const totalGeralItens = itensComValor.reduce((soma, item) => soma + item.valorTotalItem, 0);
+    const ordenados = [...itensComValor].sort((a, b) => b.valorTotalItem - a.valorTotalItem);
+    let acumulado = 0;
+    return ordenados.map((item, indice) => {
+      const participacao = totalGeralItens > 0 ? item.valorTotalItem / totalGeralItens : 0;
+      acumulado += participacao;
+      const classe = acumulado <= 0.8 ? "A" : acumulado <= 0.95 ? "B" : "C";
+      return { ...item, posicao: indice + 1, participacao, acumulado, classe };
+    });
+  }, [itensOrcamento]);
+
   // =====================================================
   // SALVAR / EXCLUIR UM ORÇAMENTO
   // =====================================================
@@ -507,6 +572,10 @@ export default function Orcamentos() {
       setErroSalvarOrcamento("Adicione ao menos um item ao orçamento.");
       return;
     }
+    if (!(bdiPercentualNumero >= 0) || !(impostosPercentualNumero >= 0)) {
+      setErroSalvarOrcamento("BDI e Impostos devem ser números válidos (0 ou mais).");
+      return;
+    }
 
     setSalvandoOrcamento(true);
     setErroSalvarOrcamento("");
@@ -517,14 +586,24 @@ export default function Orcamentos() {
       if (orcamentoId) {
         const { error } = await supabase
           .from("orcamentos")
-          .update({ nome, observacao, updated_at: new Date().toISOString() })
+          .update({
+            nome,
+            observacao,
+            bdi_percentual: bdiPercentualNumero,
+            impostos_percentual: impostosPercentualNumero,
+            updated_at: new Date().toISOString(),
+          })
           .eq("id", orcamentoId);
         if (error) throw error;
 
         const { error: erroExcluirItens } = await supabase.from("orcamento_itens").delete().eq("orcamento_id", orcamentoId);
         if (erroExcluirItens) throw erroExcluirItens;
       } else {
-        const { data, error } = await supabase.from("orcamentos").insert([{ nome, observacao }]).select().single();
+        const { data, error } = await supabase
+          .from("orcamentos")
+          .insert([{ nome, observacao, bdi_percentual: bdiPercentualNumero, impostos_percentual: impostosPercentualNumero }])
+          .select()
+          .single();
         if (error) throw error;
         orcamentoId = data.id;
       }
@@ -537,6 +616,7 @@ export default function Orcamentos() {
         unidade: item.unidade || "un",
         quantidade: item.quantidade,
         valor_unitario: item.valor_unitario,
+        memoria_calculo: item.memoria_calculo || null,
       }));
       const { error: erroInserirItens } = await supabase.from("orcamento_itens").insert(linhas);
       if (erroInserirItens) throw erroInserirItens;
@@ -566,6 +646,154 @@ export default function Orcamentos() {
     } finally {
       setRemovendoOrcamentoId(null);
     }
+  }
+
+  // =====================================================
+  // EXPORTAR (PDF via impressão do navegador, Excel via CSV) — mesmo padrão
+  // de "abrir janela + window.print()" já usado em Medicoes.jsx para gerar
+  // PDF a partir do navegador, sem precisar de nenhuma biblioteca nova.
+  // =====================================================
+
+  function exportarOrcamentoPdf() {
+    if (!itensOrcamento.length) {
+      alert("Adicione ao menos um item antes de exportar.");
+      return;
+    }
+    const janela = window.open("", "_blank");
+    if (!janela) {
+      alert("Permita a abertura de pop-ups para exportar o orçamento em PDF.");
+      return;
+    }
+
+    const escapar = (valor) =>
+      String(valor ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    const nomeOrcamento = escapar(orcamentoAberto?.nome || "Orçamento");
+    const dataGeracao = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date());
+    const observacaoHtml = orcamentoAberto?.observacao?.trim()
+      ? `<p class="observacao">${escapar(orcamentoAberto.observacao.trim())}</p>`
+      : "";
+
+    const tabelasGrupos = gruposComNumeracao
+      .map((grupo) => {
+        const linhasItens = grupo.itens
+          .map(
+            (item) => `<tr>
+              <td class="num">${escapar(item.numeroItem)}</td>
+              <td>${escapar(item.descricao)}${item.memoria_calculo ? `<br><span class="memoria">${escapar(item.memoria_calculo)}</span>` : ""}</td>
+              <td class="num">${escapar(item.unidade || "—")}</td>
+              <td class="num">${escapar(formatarNumero(item.quantidade, 4))}</td>
+              <td class="num">${escapar(formatarMoeda(item.valor_unitario))}</td>
+              <td class="num">${escapar(formatarMoeda(item.quantidade * item.valor_unitario))}</td>
+            </tr>`
+          )
+          .join("");
+        return `<table class="tabela-grupo">
+          <thead>
+            <tr class="cabecalho-grupo"><th colspan="6">${escapar(grupo.numero + ". " + grupo.nome)}</th></tr>
+            <tr><th>Nº</th><th>Descrição</th><th>Un.</th><th>Qtd.</th><th>Valor unit.</th><th>Valor total</th></tr>
+          </thead>
+          <tbody>${linhasItens}</tbody>
+          <tfoot><tr class="subtotal-grupo"><td colspan="5">Subtotal — ${escapar(grupo.nome)}</td><td class="num">${escapar(formatarMoeda(grupo.subtotal))}</td></tr></tfoot>
+        </table>`;
+      })
+      .join("");
+
+    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orçamento — ${nomeOrcamento}</title><style>
+      *{box-sizing:border-box}html,body{margin:0;color:#111;font-family:Arial,Helvetica,sans-serif}
+      .toolbar{position:sticky;top:0;z-index:2;padding:10px;text-align:center;background:#f1f5f9;border-bottom:1px solid #cbd5e1}
+      .toolbar button{padding:10px 18px;border:0;border-radius:6px;background:#176b76;color:#fff;font-weight:700;font-size:14px;cursor:pointer}
+      .pagina{width:210mm;min-height:297mm;padding:14mm 12mm;margin:16px auto;background:#fff;box-shadow:0 2px 14px #0002}
+      h1{font-size:16pt;margin:0 0 2mm}
+      .subtitulo{font-size:10pt;color:#555;margin:0 0 6mm}
+      .observacao{font-size:10pt;color:#333;margin:0 0 6mm;white-space:pre-wrap}
+      table{width:100%;border-collapse:collapse;font-size:9.5pt;margin-bottom:5mm}
+      th,td{border:1px solid #c7d1da;padding:2mm 2.2mm;text-align:left}
+      th{background:#eef2f5;font-size:8.5pt;text-transform:uppercase}
+      .cabecalho-grupo th{background:#176b76;color:#fff;font-size:10pt;text-transform:none}
+      .subtotal-grupo td{background:#f0f4f3;font-weight:700}
+      .num{text-align:right;white-space:nowrap}
+      .memoria{color:#666;font-size:8.3pt;font-style:italic}
+      .resumo{width:70mm;margin-left:auto;font-size:10.5pt}
+      .resumo td{border:0;padding:1mm 2mm}
+      .resumo .total td{border-top:2pt solid #176b76;font-weight:700;font-size:12pt}
+      @page{size:A4 portrait;margin:0}
+      @media print{.toolbar{display:none!important}.pagina{margin:0;box-shadow:none}}
+    </style></head><body>
+      <div class="toolbar"><button type="button" onclick="window.print()">Imprimir / Salvar como PDF</button></div>
+      <section class="pagina">
+        <h1>Orçamento — ${nomeOrcamento}</h1>
+        <p class="subtitulo">Gerado em ${escapar(dataGeracao)} — La Forte Engenharia</p>
+        ${observacaoHtml}
+        ${tabelasGrupos}
+        <table class="resumo">
+          <tr><td>Custo direto</td><td class="num">${escapar(formatarMoeda(totalOrcamentoAberto))}</td></tr>
+          <tr><td>BDI (${escapar(formatarPercentual(bdiPercentualNumero))})</td><td class="num">${escapar(formatarMoeda(valorBdiOrcamentoAberto))}</td></tr>
+          <tr><td>Impostos (${escapar(formatarPercentual(impostosPercentualNumero))})</td><td class="num">${escapar(formatarMoeda(valorImpostosOrcamentoAberto))}</td></tr>
+          <tr class="total"><td>Total geral</td><td class="num">${escapar(formatarMoeda(totalComBdiEImpostos))}</td></tr>
+        </table>
+      </section>
+    </body></html>`;
+
+    janela.document.open();
+    janela.document.write(html);
+    janela.document.close();
+    janela.focus();
+  }
+
+  // Formata um número para CSV no padrão pt-BR (vírgula decimal), sem
+  // separador de milhar e sem símbolo de moeda — para abrir em planilhas
+  // (Excel) já pronto para cálculo, não só para leitura.
+  function paraCsvNumero(valor, casas = 2) {
+    return (Number(valor) || 0).toFixed(casas).replace(".", ",");
+  }
+
+  function paraCsvCampo(valor) {
+    const texto = String(valor ?? "");
+    return /[;"\n]/.test(texto) ? '"' + texto.replace(/"/g, '""') + '"' : texto;
+  }
+
+  function exportarOrcamentoExcel() {
+    if (!itensOrcamento.length) {
+      alert("Adicione ao menos um item antes de exportar.");
+      return;
+    }
+
+    const linhas = [["Nº", "Grupo/Etapa", "Descrição", "Unidade", "Quantidade", "Valor unitário", "Valor total", "Memória de cálculo"]];
+
+    gruposComNumeracao.forEach((grupo) => {
+      grupo.itens.forEach((item) => {
+        linhas.push([
+          item.numeroItem,
+          grupo.nome,
+          item.descricao,
+          item.unidade || "",
+          paraCsvNumero(item.quantidade, 4),
+          paraCsvNumero(item.valor_unitario),
+          paraCsvNumero(item.quantidade * item.valor_unitario),
+          item.memoria_calculo || "",
+        ]);
+      });
+      linhas.push(["", "", "Subtotal — " + grupo.nome, "", "", "", paraCsvNumero(grupo.subtotal), ""]);
+    });
+
+    linhas.push([]);
+    linhas.push(["", "", "Custo direto", "", "", "", paraCsvNumero(totalOrcamentoAberto), ""]);
+    linhas.push(["", "", "BDI (" + formatarPercentual(bdiPercentualNumero) + ")", "", "", "", paraCsvNumero(valorBdiOrcamentoAberto), ""]);
+    linhas.push(["", "", "Impostos (" + formatarPercentual(impostosPercentualNumero) + ")", "", "", "", paraCsvNumero(valorImpostosOrcamentoAberto), ""]);
+    linhas.push(["", "", "Total geral", "", "", "", paraCsvNumero(totalComBdiEImpostos), ""]);
+
+    const conteudoCsv = "﻿" + linhas.map((linha) => linha.map(paraCsvCampo).join(";")).join("\r\n");
+    const blob = new Blob([conteudoCsv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const nomeArquivo = (orcamentoAberto?.nome || "orcamento").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+    link.href = url;
+    link.download = "orcamento-" + (nomeArquivo || "sem-nome") + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   }
 
   // =====================================================
@@ -662,10 +890,48 @@ export default function Orcamentos() {
                 maxLength={500}
               />
             </label>
+            <div className="orcamentos-campos-percentuais">
+              <label className="orcamentos-campo">
+                BDI (%)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={orcamentoAberto.bdiPercentual}
+                  onChange={(e) => setOrcamentoAberto((atual) => ({ ...atual, bdiPercentual: e.target.value }))}
+                  placeholder="Ex.: 25"
+                />
+              </label>
+              <label className="orcamentos-campo">
+                Impostos (%)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={orcamentoAberto.impostosPercentual}
+                  onChange={(e) => setOrcamentoAberto((atual) => ({ ...atual, impostosPercentual: e.target.value }))}
+                  placeholder="Ex.: 8,65"
+                />
+              </label>
+              <p className="orcamentos-dica-percentual">
+                Aplicados sobre o custo direto (soma dos itens), como de praxe em orçamentos de obra — cada um aparece como
+                uma linha separada no resumo abaixo, igual ao padrão do ORSE.
+              </p>
+            </div>
           </section>
 
           <section className="orcamentos-cartao">
-            <h2>Itens</h2>
+            <div className="orcamentos-itens-cabecalho">
+              <h2>Itens</h2>
+              <div className="orcamentos-exportar-botoes">
+                <button type="button" className="orcamentos-exportar" onClick={exportarOrcamentoPdf} disabled={!itensOrcamento.length}>
+                  📄 Exportar PDF
+                </button>
+                <button type="button" className="orcamentos-exportar" onClick={exportarOrcamentoExcel} disabled={!itensOrcamento.length}>
+                  📊 Exportar Excel
+                </button>
+              </div>
+            </div>
 
             {carregandoItensOrcamento ? (
               <div className="orcamentos-vazio">Carregando itens...</div>
@@ -717,6 +983,14 @@ export default function Orcamentos() {
                                     placeholder="Descrição"
                                     maxLength={200}
                                   />
+                                  <input
+                                    type="text"
+                                    className="orcamentos-grupo-edicao"
+                                    value={edicaoItemForm.memoria_calculo}
+                                    onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, memoria_calculo: e.target.value }))}
+                                    placeholder="Memória de cálculo (opcional)"
+                                    maxLength={200}
+                                  />
                                 </td>
                                 <td data-label="Unidade">
                                   <input
@@ -761,7 +1035,10 @@ export default function Orcamentos() {
                                 <td data-label="Nº" className="orcamentos-numero-celula">
                                   {item.numeroItem}
                                 </td>
-                                <td data-label="Descrição">{item.descricao}</td>
+                                <td data-label="Descrição">
+                                  {item.descricao}
+                                  {item.memoria_calculo && <span className="orcamentos-memoria-calculo"> · {item.memoria_calculo}</span>}
+                                </td>
                                 <td data-label="Unidade">{item.unidade || "—"}</td>
                                 <td data-label="Quantidade" className="orcamentos-valor">
                                   {formatarNumero(item.quantidade, 4)}
@@ -794,7 +1071,7 @@ export default function Orcamentos() {
                       ))}
                       <tfoot>
                         <tr>
-                          <td colSpan="5">Total do orçamento</td>
+                          <td colSpan="5">Custo direto (soma dos itens, sem BDI/impostos)</td>
                           <td className="orcamentos-valor">
                             <strong>{formatarMoeda(totalOrcamentoAberto)}</strong>
                           </td>
@@ -876,6 +1153,16 @@ export default function Orcamentos() {
                       />
                     </div>
                   </label>
+                  <label className="orcamentos-campo orcamentos-campo-memoria">
+                    Memória de cálculo (opcional)
+                    <input
+                      type="text"
+                      value={memoriaCalculoItem}
+                      onChange={(e) => setMemoriaCalculoItem(e.target.value)}
+                      placeholder="Ex.: 4,20 x 2,80 = 11,76 m²"
+                      maxLength={200}
+                    />
+                  </label>
                   <button type="submit" className="orcamentos-adicionar">
                     + Adicionar item
                   </button>
@@ -890,6 +1177,84 @@ export default function Orcamentos() {
               </>
             )}
           </section>
+
+          {itensOrcamento.length > 0 && (
+            <section className="orcamentos-cartao orcamentos-resumo-financeiro">
+              <h2>Resumo financeiro</h2>
+              <ul className="orcamentos-resumo-lista">
+                <li>
+                  <span>Custo direto</span>
+                  <strong>{formatarMoeda(totalOrcamentoAberto)}</strong>
+                </li>
+                <li>
+                  <span>BDI ({formatarPercentual(bdiPercentualNumero)})</span>
+                  <strong>{formatarMoeda(valorBdiOrcamentoAberto)}</strong>
+                </li>
+                <li>
+                  <span>Impostos ({formatarPercentual(impostosPercentualNumero)})</span>
+                  <strong>{formatarMoeda(valorImpostosOrcamentoAberto)}</strong>
+                </li>
+                <li className="orcamentos-resumo-total">
+                  <span>Total geral</span>
+                  <strong>{formatarMoeda(totalComBdiEImpostos)}</strong>
+                </li>
+              </ul>
+            </section>
+          )}
+
+          {itensOrcamento.length > 0 && (
+            <section className="orcamentos-cartao">
+              <button
+                type="button"
+                className="orcamentos-curva-abc-alternar"
+                onClick={() => setCurvaAbcVisivel((atual) => !atual)}
+                aria-expanded={curvaAbcVisivel}
+              >
+                <span aria-hidden="true">{curvaAbcVisivel ? "▾" : "▸"}</span> 📊 Curva ABC — itens que mais pesam no custo
+              </button>
+
+              {curvaAbcVisivel && (
+                <div className="orcamentos-tabela-wrap">
+                  <table className="orcamentos-tabela">
+                    <thead>
+                      <tr>
+                        <th scope="col">Pos.</th>
+                        <th scope="col">Descrição</th>
+                        <th scope="col">Valor</th>
+                        <th scope="col">% do total</th>
+                        <th scope="col">% acumulado</th>
+                        <th scope="col">Classe</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {curvaAbc.map((item) => (
+                        <tr key={item.chaveLocal}>
+                          <td data-label="Pos.">{item.posicao}</td>
+                          <td data-label="Descrição">{item.descricao}</td>
+                          <td data-label="Valor" className="orcamentos-valor">
+                            {formatarMoeda(item.valorTotalItem)}
+                          </td>
+                          <td data-label="% do total" className="orcamentos-valor">
+                            {formatarPercentual(item.participacao * 100)}
+                          </td>
+                          <td data-label="% acumulado" className="orcamentos-valor">
+                            {formatarPercentual(item.acumulado * 100)}
+                          </td>
+                          <td data-label="Classe">
+                            <span className={"orcamentos-classe-abc orcamentos-classe-" + item.classe.toLowerCase()}>{item.classe}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="orcamentos-dica-catalogo">
+                    Classe A: itens que, somados, chegam a 80% do custo direto (prioridade de controle). Classe B: até 95%.
+                    Classe C: o restante.
+                  </p>
+                </div>
+              )}
+            </section>
+          )}
 
           {erroSalvarOrcamento && <p className="orcamentos-erro-formulario">{erroSalvarOrcamento}</p>}
 

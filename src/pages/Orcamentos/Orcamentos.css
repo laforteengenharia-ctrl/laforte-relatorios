@@ -17,6 +17,25 @@
 
 .orcamentos-cartao { margin-bottom: 20px; padding: 22px; color: #000; background: #fff; border: 1px solid #d8e0e8; border-radius: 12px; box-shadow: 0 4px 14px rgba(22, 36, 52, .04); }
 .orcamentos-cartao h2 { margin: 0 0 16px; color: #000; font-size: 19px; font-weight: 650; }
+
+.orcamentos-itens-cabecalho { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.orcamentos-itens-cabecalho h2 { margin: 0; }
+.orcamentos-exportar-botoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.orcamentos-exportar { min-height: 36px; padding: 7px 14px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.orcamentos-exportar:hover:not(:disabled) { background: #f0f3f5; }
+.orcamentos-exportar:disabled { opacity: .5; cursor: default; }
+
+.orcamentos-resumo-lista { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; max-width: 420px; margin-left: auto; }
+.orcamentos-resumo-lista li { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 0; font-size: 14px; }
+.orcamentos-resumo-lista li span { color: #52514e; }
+.orcamentos-resumo-total { border-top: 2px solid #176b76; margin-top: 4px; padding-top: 12px !important; font-size: 17px; }
+.orcamentos-resumo-total span { color: #000; font-weight: 650; }
+
+.orcamentos-curva-abc-alternar { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; color: #000; background: none; border: 0; cursor: pointer; font: inherit; font-size: 16px; font-weight: 650; text-align: left; }
+.orcamentos-classe-abc { display: inline-block; min-width: 20px; padding: 2px 8px; border-radius: 999px; text-align: center; font-size: 12px; font-weight: 700; }
+.orcamentos-classe-a { color: #9f2424; background: #fdf1f1; }
+.orcamentos-classe-b { color: #8a5a00; background: #fff8e8; }
+.orcamentos-classe-c { color: #1c6b3f; background: #eaf7ef; }
 .orcamentos-vazio { display: flex; min-height: 80px; align-items: center; justify-content: center; gap: 8px; padding: 18px; margin-top: 18px; color: #000; background: #f8fafc; border: 1px dashed #cbd5df; border-radius: 10px; text-align: center; font-size: 14px; flex-wrap: wrap; }
 .orcamentos-erro { padding: 14px 16px; margin-top: 18px; color: #9f2424; background: #fdf1f1; border: 1px solid #f0cccc; border-radius: 8px; font-size: 14px; }
 .orcamentos-erro-formulario { margin: 10px 0 0; color: #9f2424; font-size: 13px; }
@@ -24,6 +43,10 @@
 .orcamentos-campo-nome, .orcamentos-campo-observacao { display: flex; flex-direction: column; gap: 6px; color: #000; font-size: 13px; font-weight: 600; }
 .orcamentos-campo-nome { margin-bottom: 14px; }
 .orcamentos-campo-nome input, .orcamentos-campo-observacao textarea { padding: 9px 12px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; font: inherit; font-size: 14px; font-weight: 400; resize: vertical; }
+
+.orcamentos-campos-percentuais { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #eef1f4; }
+.orcamentos-campos-percentuais .orcamentos-campo { flex: 0 0 140px; }
+.orcamentos-dica-percentual { flex: 1 1 240px; margin: 0; color: #52514e; font-size: 12.5px; line-height: 1.5; }
 
 .orcamentos-lista { display: flex; flex-direction: column; gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
 .orcamentos-linha { display: flex; align-items: center; gap: 14px; padding: 14px 18px; color: #000; background: #fff; border: 1px solid #d8e0e8; border-radius: 10px; box-shadow: 0 2px 8px rgba(22, 36, 52, .03); }
@@ -81,6 +104,8 @@
 .orcamentos-campo input { min-height: 38px; padding: 7px 10px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; font: inherit; font-size: 14px; font-weight: 400; }
 .orcamentos-campo-descricao { flex: 1 1 240px; }
 .orcamentos-campo-grupo { flex: 1 1 200px; }
+.orcamentos-campo-memoria { flex: 1 1 260px; }
+.orcamentos-memoria-calculo { color: #52514e; font-size: 12px; font-style: italic; white-space: normal; }
 .orcamentos-valor-campo { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 10px; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; }
 .orcamentos-valor-campo span { color: #52514e; font-size: 13px; }
 .orcamentos-valor-campo input { flex: 1; min-width: 80px; padding: 7px 0; border: 0; }
