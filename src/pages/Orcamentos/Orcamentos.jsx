@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 import "./Orcamentos.css";
 import { supabase } from "../../services/supabase";
@@ -165,6 +165,29 @@ async function buscarCatalogoDePrecos() {
 }
 
 // =====================================================
+// GRUPOS/ETAPAS (organização da planilha ao estilo ORSE/CEHOP — itens
+// agrupados em etapas numeradas, com subtotal por etapa, em vez de uma
+// lista única; pedido do usuário em 03/12/2026)
+// =====================================================
+
+// Sugestões de etapas comuns de obra — aparecem no autocompletar do campo
+// "Grupo/Etapa", mas o usuário pode digitar qualquer nome.
+const ETAPAS_SUGERIDAS = [
+  "Serviços preliminares",
+  "Fundação",
+  "Estrutura",
+  "Alvenaria",
+  "Cobertura",
+  "Esquadrias",
+  "Instalações elétricas",
+  "Instalações hidráulicas",
+  "Revestimentos",
+  "Pintura",
+  "Acabamentos",
+  "Limpeza final",
+];
+
+// =====================================================
 // COMPONENTE
 // =====================================================
 
@@ -190,6 +213,12 @@ export default function Orcamentos() {
   const [catalogoCarregadoEm, setCatalogoCarregadoEm] = useState(null);
 
   // ------------------- FORMULÁRIO DE NOVO ITEM -------------------
+  // "grupoItem" é a etapa/seção à qual o próximo item vai pertencer — fica
+  // "grudado" entre um item e outro (não reseta ao adicionar), porque
+  // normalmente vários itens seguidos são da mesma etapa (ex.: vários itens
+  // de "Fundação" um atrás do outro), só reseta ao abrir/criar outro
+  // orçamento.
+  const [grupoItem, setGrupoItem] = useState("");
   const [descricaoItem, setDescricaoItem] = useState("");
   const [unidadeItem, setUnidadeItem] = useState("un");
   const [quantidadeItem, setQuantidadeItem] = useState("1");
@@ -278,12 +307,14 @@ export default function Orcamentos() {
     setOrcamentoAberto({ id: null, nome: "", observacao: "" });
     setItensOrcamento([]);
     setErroSalvarOrcamento("");
+    setGrupoItem("");
     resetarFormularioItem();
   }
 
   async function abrirOrcamento(orcamento) {
     setOrcamentoAberto({ id: orcamento.id, nome: orcamento.nome, observacao: orcamento.observacao || "" });
     setErroSalvarOrcamento("");
+    setGrupoItem("");
     resetarFormularioItem();
     setCarregandoItensOrcamento(true);
     const { data, error } = await supabase
@@ -299,6 +330,7 @@ export default function Orcamentos() {
       setItensOrcamento(
         (data || []).map((item) => ({
           chaveLocal: gerarIdLocal(),
+          grupo: item.grupo || "Geral",
           descricao: item.descricao,
           unidade: item.unidade || "un",
           quantidade: Number(item.quantidade) || 0,
@@ -358,6 +390,7 @@ export default function Orcamentos() {
       ...atual,
       {
         chaveLocal: gerarIdLocal(),
+        grupo: grupoItem.trim() || "Geral",
         descricao,
         unidade: unidadeItem.trim() || "un",
         quantidade,
@@ -370,6 +403,7 @@ export default function Orcamentos() {
   function iniciarEdicaoItemOrcamento(item) {
     setEditandoItemChave(item.chaveLocal);
     setEdicaoItemForm({
+      grupo: item.grupo || "",
       descricao: item.descricao,
       unidade: item.unidade || "",
       quantidade: String(item.quantidade ?? ""),
@@ -383,6 +417,7 @@ export default function Orcamentos() {
   }
 
   function salvarEdicaoItemOrcamento(chaveLocal) {
+    const grupo = edicaoItemForm.grupo.trim() || "Geral";
     const descricao = edicaoItemForm.descricao.trim();
     const quantidade = Number(edicaoItemForm.quantidade);
     const valorUnitario = Number(edicaoItemForm.valor_unitario);
@@ -395,7 +430,7 @@ export default function Orcamentos() {
     setItensOrcamento((atual) =>
       atual.map((item) =>
         item.chaveLocal === chaveLocal
-          ? { ...item, descricao, unidade: edicaoItemForm.unidade.trim() || "un", quantidade, valor_unitario: valorUnitario }
+          ? { ...item, grupo, descricao, unidade: edicaoItemForm.unidade.trim() || "un", quantidade, valor_unitario: valorUnitario }
           : item
       )
     );
@@ -410,6 +445,53 @@ export default function Orcamentos() {
     () => itensOrcamento.reduce((soma, item) => soma + item.quantidade * item.valor_unitario, 0),
     [itensOrcamento]
   );
+
+  // Agrupa os itens pela etapa ("grupo"), na ordem em que cada etapa
+  // apareceu pela primeira vez, numerando como no ORSE (1.1, 1.2, 2.1...) e
+  // calculando o subtotal de cada etapa.
+  const gruposComNumeracao = useMemo(() => {
+    const gruposPorNome = new Map();
+    const ordemDeAparicao = [];
+    itensOrcamento.forEach((item) => {
+      const nomeGrupo = (item.grupo || "Geral").trim() || "Geral";
+      if (!gruposPorNome.has(nomeGrupo)) {
+        gruposPorNome.set(nomeGrupo, []);
+        ordemDeAparicao.push(nomeGrupo);
+      }
+      gruposPorNome.get(nomeGrupo).push(item);
+    });
+    return ordemDeAparicao.map((nomeGrupo, indiceGrupo) => {
+      const itensDoGrupo = gruposPorNome.get(nomeGrupo);
+      const subtotal = itensDoGrupo.reduce((soma, item) => soma + item.quantidade * item.valor_unitario, 0);
+      return {
+        nome: nomeGrupo,
+        numero: indiceGrupo + 1,
+        subtotal,
+        itens: itensDoGrupo.map((item, indiceItem) => ({ ...item, numeroItem: indiceGrupo + 1 + "." + (indiceItem + 1) })),
+      };
+    });
+  }, [itensOrcamento]);
+
+  // Nomes de etapa já usados neste orçamento + sugestões padrão, para o
+  // autocompletar do campo "Grupo/Etapa" (sem repetir nomes).
+  const gruposConhecidos = useMemo(() => {
+    const vistos = new Set();
+    const lista = [];
+    itensOrcamento.forEach((item) => {
+      const nome = (item.grupo || "").trim();
+      if (nome && !vistos.has(nome)) {
+        vistos.add(nome);
+        lista.push(nome);
+      }
+    });
+    ETAPAS_SUGERIDAS.forEach((nome) => {
+      if (!vistos.has(nome)) {
+        vistos.add(nome);
+        lista.push(nome);
+      }
+    });
+    return lista;
+  }, [itensOrcamento]);
 
   // =====================================================
   // SALVAR / EXCLUIR UM ORÇAMENTO
@@ -450,6 +532,7 @@ export default function Orcamentos() {
       const linhas = itensOrcamento.map((item, indice) => ({
         orcamento_id: orcamentoId,
         ordem: indice + 1,
+        grupo: item.grupo || "Geral",
         descricao: item.descricao,
         unidade: item.unidade || "un",
         quantidade: item.quantidade,
@@ -590,9 +673,10 @@ export default function Orcamentos() {
               <>
                 {itensOrcamento.length > 0 && (
                   <div className="orcamentos-tabela-wrap">
-                    <table className="orcamentos-tabela">
+                    <table className="orcamentos-tabela orcamentos-tabela-orse">
                       <thead>
                         <tr>
+                          <th scope="col">Nº</th>
                           <th scope="col">Descrição</th>
                           <th scope="col">Unidade</th>
                           <th scope="col">Quantidade</th>
@@ -603,84 +687,114 @@ export default function Orcamentos() {
                           </th>
                         </tr>
                       </thead>
-                      <tbody>
-                        {itensOrcamento.map((item) =>
-                          editandoItemChave === item.chaveLocal ? (
-                            <tr key={item.chaveLocal} className="orcamentos-linha-edicao">
-                              <td data-label="Descrição">
-                                <input
-                                  type="text"
-                                  value={edicaoItemForm.descricao}
-                                  onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, descricao: e.target.value }))}
-                                  maxLength={200}
-                                />
-                              </td>
-                              <td data-label="Unidade">
-                                <input
-                                  type="text"
-                                  value={edicaoItemForm.unidade}
-                                  onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, unidade: e.target.value }))}
-                                  maxLength={20}
-                                />
-                              </td>
-                              <td data-label="Quantidade">
-                                <input
-                                  type="number"
-                                  min="0.0001"
-                                  step="0.0001"
-                                  value={edicaoItemForm.quantidade}
-                                  onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, quantidade: e.target.value }))}
-                                />
-                              </td>
-                              <td data-label="Valor unitário">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  value={edicaoItemForm.valor_unitario}
-                                  onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, valor_unitario: e.target.value }))}
-                                />
-                              </td>
-                              <td data-label="Valor total" className="orcamentos-valor">
-                                {formatarMoeda(Number(edicaoItemForm.quantidade || 0) * Number(edicaoItemForm.valor_unitario || 0))}
-                              </td>
-                              <td className="orcamentos-acoes-celula">
-                                <button type="button" onClick={() => salvarEdicaoItemOrcamento(item.chaveLocal)}>
-                                  Salvar
-                                </button>
-                                <button type="button" onClick={cancelarEdicaoItemOrcamento}>
-                                  Cancelar
-                                </button>
-                              </td>
-                            </tr>
-                          ) : (
-                            <tr key={item.chaveLocal}>
-                              <td data-label="Descrição">{item.descricao}</td>
-                              <td data-label="Unidade">{item.unidade || "—"}</td>
-                              <td data-label="Quantidade" className="orcamentos-valor">
-                                {formatarNumero(item.quantidade, 4)}
-                              </td>
-                              <td data-label="Valor unitário" className="orcamentos-valor">
-                                {formatarMoeda(item.valor_unitario)}
-                              </td>
-                              <td data-label="Valor total" className="orcamentos-valor">
-                                <strong>{formatarMoeda(item.quantidade * item.valor_unitario)}</strong>
-                              </td>
-                              <td className="orcamentos-acoes-celula">
-                                <button type="button" onClick={() => iniciarEdicaoItemOrcamento(item)}>
-                                  Editar
-                                </button>
-                                <button type="button" onClick={() => removerItemOrcamento(item.chaveLocal)}>
-                                  Remover
-                                </button>
-                              </td>
-                            </tr>
-                          )
-                        )}
-                      </tbody>
+                      {gruposComNumeracao.map((grupo) => (
+                        <tbody key={grupo.nome}>
+                          <tr className="orcamentos-grupo-cabecalho">
+                            <td colSpan="7">
+                              {grupo.numero}. {grupo.nome}
+                            </td>
+                          </tr>
+                          {grupo.itens.map((item) =>
+                            editandoItemChave === item.chaveLocal ? (
+                              <tr key={item.chaveLocal} className="orcamentos-linha-edicao">
+                                <td data-label="Nº" className="orcamentos-numero-celula">
+                                  {item.numeroItem}
+                                </td>
+                                <td data-label="Descrição">
+                                  <input
+                                    type="text"
+                                    className="orcamentos-grupo-edicao"
+                                    list="orcamentos-grupos-lista"
+                                    value={edicaoItemForm.grupo}
+                                    onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, grupo: e.target.value }))}
+                                    placeholder="Grupo/etapa"
+                                    maxLength={120}
+                                  />
+                                  <input
+                                    type="text"
+                                    value={edicaoItemForm.descricao}
+                                    onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, descricao: e.target.value }))}
+                                    placeholder="Descrição"
+                                    maxLength={200}
+                                  />
+                                </td>
+                                <td data-label="Unidade">
+                                  <input
+                                    type="text"
+                                    value={edicaoItemForm.unidade}
+                                    onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, unidade: e.target.value }))}
+                                    maxLength={20}
+                                  />
+                                </td>
+                                <td data-label="Quantidade">
+                                  <input
+                                    type="number"
+                                    min="0.0001"
+                                    step="0.0001"
+                                    value={edicaoItemForm.quantidade}
+                                    onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, quantidade: e.target.value }))}
+                                  />
+                                </td>
+                                <td data-label="Valor unitário">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={edicaoItemForm.valor_unitario}
+                                    onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, valor_unitario: e.target.value }))}
+                                  />
+                                </td>
+                                <td data-label="Valor total" className="orcamentos-valor">
+                                  {formatarMoeda(Number(edicaoItemForm.quantidade || 0) * Number(edicaoItemForm.valor_unitario || 0))}
+                                </td>
+                                <td className="orcamentos-acoes-celula">
+                                  <button type="button" onClick={() => salvarEdicaoItemOrcamento(item.chaveLocal)}>
+                                    Salvar
+                                  </button>
+                                  <button type="button" onClick={cancelarEdicaoItemOrcamento}>
+                                    Cancelar
+                                  </button>
+                                </td>
+                              </tr>
+                            ) : (
+                              <tr key={item.chaveLocal}>
+                                <td data-label="Nº" className="orcamentos-numero-celula">
+                                  {item.numeroItem}
+                                </td>
+                                <td data-label="Descrição">{item.descricao}</td>
+                                <td data-label="Unidade">{item.unidade || "—"}</td>
+                                <td data-label="Quantidade" className="orcamentos-valor">
+                                  {formatarNumero(item.quantidade, 4)}
+                                </td>
+                                <td data-label="Valor unitário" className="orcamentos-valor">
+                                  {formatarMoeda(item.valor_unitario)}
+                                </td>
+                                <td data-label="Valor total" className="orcamentos-valor">
+                                  <strong>{formatarMoeda(item.quantidade * item.valor_unitario)}</strong>
+                                </td>
+                                <td className="orcamentos-acoes-celula">
+                                  <button type="button" onClick={() => iniciarEdicaoItemOrcamento(item)}>
+                                    Editar
+                                  </button>
+                                  <button type="button" onClick={() => removerItemOrcamento(item.chaveLocal)}>
+                                    Remover
+                                  </button>
+                                </td>
+                              </tr>
+                            )
+                          )}
+                          <tr className="orcamentos-grupo-subtotal">
+                            <td colSpan="5">Subtotal — {grupo.nome}</td>
+                            <td className="orcamentos-valor">
+                              <strong>{formatarMoeda(grupo.subtotal)}</strong>
+                            </td>
+                            <td></td>
+                          </tr>
+                        </tbody>
+                      ))}
                       <tfoot>
                         <tr>
-                          <td colSpan="4">Total do orçamento</td>
+                          <td colSpan="5">Total do orçamento</td>
                           <td className="orcamentos-valor">
                             <strong>{formatarMoeda(totalOrcamentoAberto)}</strong>
                           </td>
@@ -694,6 +808,22 @@ export default function Orcamentos() {
                 {itensOrcamento.length === 0 && <div className="orcamentos-vazio">Nenhum item adicionado ainda.</div>}
 
                 <form className="orcamentos-form-item" onSubmit={adicionarItemOrcamento}>
+                  <label className="orcamentos-campo orcamentos-campo-grupo">
+                    Grupo/Etapa
+                    <input
+                      type="text"
+                      list="orcamentos-grupos-lista"
+                      value={grupoItem}
+                      onChange={(e) => setGrupoItem(e.target.value)}
+                      placeholder="Ex.: Fundação, Elétrica..."
+                      maxLength={120}
+                    />
+                    <datalist id="orcamentos-grupos-lista">
+                      {gruposConhecidos.map((nome) => (
+                        <option key={nome} value={nome} />
+                      ))}
+                    </datalist>
+                  </label>
                   <label className="orcamentos-campo orcamentos-campo-descricao">
                     Descrição
                     <input
@@ -753,7 +883,9 @@ export default function Orcamentos() {
                 {erroItemFormulario && <p className="orcamentos-erro-formulario">{erroItemFormulario}</p>}
                 <p className="orcamentos-dica-catalogo">
                   Digite a descrição de um item já lançado antes para preencher automaticamente a unidade e o último valor
-                  unitário pago, ou digite um item novo (sem histórico) normalmente.
+                  unitário pago, ou digite um item novo (sem histórico) normalmente. Use "Grupo/Etapa" para organizar a
+                  planilha em seções (ex.: Fundação, Elétrica) — deixe igual ao item anterior para continuar na mesma
+                  etapa, ou troque para começar uma nova.
                 </p>
               </>
             )}

@@ -36,12 +36,41 @@
 .orcamentos-linha-excluir:hover:not(:disabled) { background: #fdf1f1; }
 .orcamentos-linha-excluir:disabled { opacity: .6; cursor: default; }
 
-.orcamentos-tabela-wrap { overflow-x: auto; margin-bottom: 18px; }
-.orcamentos-tabela { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.orcamentos-tabela th, .orcamentos-tabela td { padding: 10px 12px; border-bottom: 1px solid #e5e9ee; text-align: left; white-space: nowrap; }
-.orcamentos-tabela thead th { color: #52514e; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .02em; background: #f8fafc; }
-.orcamentos-tabela tfoot td { border-bottom: 0; border-top: 2px solid #d8e0e8; font-weight: 650; }
+.orcamentos-tabela-wrap { overflow-x: auto; margin-bottom: 18px; border: 1px solid #d8e0e8; border-radius: 8px; }
+.orcamentos-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
+.orcamentos-tabela th, .orcamentos-tabela td { padding: 7px 10px; border-bottom: 1px solid #e5e9ee; text-align: left; white-space: nowrap; }
+.orcamentos-tabela thead th { color: #52514e; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .02em; background: #eef2f5; border-bottom: 1px solid #c7d1da; }
+.orcamentos-tabela tfoot td { border-bottom: 0; border-top: 2px solid #176b76; font-weight: 700; background: #f3f8f8; }
 .orcamentos-valor { text-align: right; font-variant-numeric: tabular-nums; }
+.orcamentos-numero-celula { color: #52514e; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Cabeçalho de grupo/etapa (ex.: "1. Fundação") — estilo planilha oficial,
+   como as seções do ORSE/CEHOP: faixa destacada ocupando a linha toda. */
+.orcamentos-grupo-cabecalho td {
+  padding: 7px 10px;
+  color: #fff;
+  background: #176b76;
+  border-bottom: 1px solid #0f4950;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .02em;
+  white-space: normal;
+}
+.orcamentos-grupo-subtotal td {
+  padding: 6px 10px;
+  color: #33413f;
+  background: #f0f4f3;
+  border-bottom: 2px solid #c7d1da;
+  font-size: 12.5px;
+  font-style: italic;
+}
+.orcamentos-grupo-subtotal .orcamentos-valor { font-style: normal; font-weight: 650; }
+
+/* Dois campos empilhados na célula de Descrição ao editar: grupo (menor,
+   sutil) em cima, descrição embaixo. */
+.orcamentos-linha-edicao td[data-label="Descrição"] { display: flex; flex-direction: column; gap: 4px; }
+.orcamentos-grupo-edicao { color: #52514e; font-size: 11.5px; font-style: italic; }
 .orcamentos-acoes-celula { display: flex; gap: 6px; white-space: nowrap; }
 .orcamentos-acoes-celula button { min-height: 32px; padding: 6px 10px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; }
 .orcamentos-acoes-celula button:hover:not(:disabled) { background: #f5f7f9; }
@@ -51,6 +80,7 @@
 .orcamentos-campo { display: flex; flex-direction: column; gap: 4px; color: #000; font-size: 13px; font-weight: 600; }
 .orcamentos-campo input { min-height: 38px; padding: 7px 10px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; font: inherit; font-size: 14px; font-weight: 400; }
 .orcamentos-campo-descricao { flex: 1 1 240px; }
+.orcamentos-campo-grupo { flex: 1 1 200px; }
 .orcamentos-valor-campo { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 10px; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; }
 .orcamentos-valor-campo span { color: #52514e; font-size: 13px; }
 .orcamentos-valor-campo input { flex: 1; min-width: 80px; padding: 7px 0; border: 0; }
