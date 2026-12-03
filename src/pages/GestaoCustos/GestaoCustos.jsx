@@ -399,6 +399,38 @@ function interpretarNotaFiscalXmlEmpresa(textoXml) {
   return { nota: { numero, data, fornecedor }, itens };
 }
 
+// Monta uma descrição legível para a Entrada Mensal a partir dos itens da
+// nota (em vez do nome do fornecedor) — junta as descrições dos produtos,
+// separadas por vírgula, até o limite do campo (160 caracteres), e resume o
+// restante como "e mais N itens" quando não couber tudo.
+function descreverItensEntradaMensal(itens) {
+  const LIMITE = 160;
+  if (!itens?.length) return "";
+
+  let descricao = "";
+  for (let indice = 0; indice < itens.length; indice += 1) {
+    const descricaoItem = itens[indice].descricao || "";
+    const candidata = descricao ? descricao + ", " + descricaoItem : descricaoItem;
+    const restantesDepois = itens.length - (indice + 1);
+    const sufixoSeParar = restantesDepois > 0
+      ? " e mais " + restantesDepois + (restantesDepois === 1 ? " item" : " itens")
+      : "";
+
+    if ((candidata + sufixoSeParar).length <= LIMITE) {
+      descricao = candidata;
+      continue;
+    }
+
+    // Não coube nem com o próximo item — para aqui e resume o que falta.
+    const restantesAPartirDaqui = itens.length - indice;
+    const sufixo = " e mais " + restantesAPartirDaqui + (restantesAPartirDaqui === 1 ? " item" : " itens");
+    if (descricao) return descricao + sufixo;
+    // Nem o primeiro item sozinho coube: trunca a descrição dele.
+    return descricaoItem.slice(0, Math.max(0, LIMITE - sufixo.length)) + sufixo;
+  }
+  return descricao;
+}
+
 // ------------------------------------------------------------------
 // Helpers de data/mês, upload de comprovante e gráfico de evolução mensal —
 // usados pelo formulário/tabela de Custo Empresa mais abaixo.
@@ -2491,7 +2523,10 @@ function CustoEmpresa() {
       // Entrada Mensal é um registro por NOTA (não por item, como Contas a
       // Pagar) — é só "esta NF-e chegou", então preenchemos o formulário com
       // o total da nota para o usuário conferir/ajustar antes de lançar.
-      setDescricaoEntradaMensal((nota?.fornecedor ? "NF-e de " + nota.fornecedor : "NF-e recebida") + (nota?.numero ? " nº " + nota.numero : ""));
+      setDescricaoEntradaMensal(
+        descreverItensEntradaMensal(itens) ||
+          (nota?.fornecedor ? "NF-e de " + nota.fornecedor : "NF-e recebida") + (nota?.numero ? " nº " + nota.numero : "")
+      );
       setFornecedorEntradaMensal(nota?.fornecedor || "");
       setNumeroNfEntradaMensal(nota?.numero || "");
       setValorEntradaMensal(valorTotalNota ? String(valorTotalNota) : "");
