@@ -64,6 +64,20 @@ export async function criarPastaFrenteNoDrive(drivePastaContratoId, nomeFrente) 
   return resultado.drive_pasta_id;
 }
 
+// Move a pasta de UMA medição (fotos/vídeos) de dentro da pasta Fotos de uma
+// frente para dentro da pasta Fotos de outra frente — usado na transferência
+// PARCIAL de frente entre contratos, quando só algumas medições (não a
+// frente inteira) devem ir para o contrato novo.
+export async function moverMedicaoFrenteNoDrive(drivePastaFotosOrigemId, numeroMedicao, drivePastaFotosDestinoId) {
+  if (!drivePastaFotosOrigemId || !numeroMedicao || !drivePastaFotosDestinoId) return;
+  await chamarAcaoDrive({
+    acao: "mover_medicao_frente",
+    drive_pasta_fotos_origem_id: drivePastaFotosOrigemId,
+    numero_medicao: numeroMedicao,
+    drive_pasta_fotos_destino_id: drivePastaFotosDestinoId,
+  });
+}
+
 // Move a pasta de uma frente entre OBRAS EM ANDAMENTO/OBRAS FINALIZADAS,
 // opcionalmente para outro contrato (transferência de frente).
 export async function moverPastaFrenteNoDrive(drivePastaFotosId, emAndamento, drivePastaContratoDestinoId) {
@@ -302,4 +316,53 @@ export async function sincronizarEstruturaDrive() {
   }
 
   return { totais, avisos };
+}
+
+// ------------------------------------------------------------------
+// SINCRONIZAÇÃO AUTOMÁTICA, COM LIMITE DE FREQUÊNCIA (27/11/2026)
+// ------------------------------------------------------------------
+// Contratos.jsx e Frentes.jsx chamam a sincronização automaticamente toda
+// vez que a tela monta — e Frentes.jsx monta de novo a cada contrato que o
+// usuário abre. Sem nenhum limite, isso faz a varredura completa da
+// estrutura de pastas no Drive (que cresce junto com o número de
+// contratos/frentes/medições) rodar dezenas de vezes numa mesma sessão de
+// uso, e como o Apps Script só processa um número limitado de requisições
+// ao mesmo tempo, o app inteiro fica lento enquanto cada varredura roda —
+// é exatamente o "abrir contratos foi ficando lento de novo" conforme a
+// quantidade de contratos/frentes aumenta.
+//
+// sincronizarEstruturaDriveAutomatico() é a versão que essas duas telas
+// devem chamar: ela só deixa a sincronização completa rodar de novo depois
+// de passar INTERVALO_MINIMO_SINCRONIZACAO_AUTOMATICA_MS desde a última vez
+// (nesta mesma aba do navegador — o contador reinicia ao recarregar a
+// página). O botão "Sincronizar com Drive" (ImportarContratosDrive.jsx)
+// continua chamando sincronizarEstruturaDrive() direto, sem nenhum limite,
+// porque ali é uma ação explícita do usuário que espera o resultado na
+// hora — e, ao terminar, ele chama marcarSincronizadoAgora() para também
+// reiniciar a janela de espera da sincronização automática.
+let ultimaSincronizacaoAutomatica = 0;
+const INTERVALO_MINIMO_SINCRONIZACAO_AUTOMATICA_MS = 5 * 60 * 1000;
+
+export function marcarSincronizadoAgora() {
+  ultimaSincronizacaoAutomatica = Date.now();
+}
+
+// Retorna null quando pula a sincronização por já ter rodado há pouco
+// tempo — quem chamar deve tratar esse caso como "nada para atualizar
+// agora", sem mexer no aviso da tela nem recarregar listas.
+export async function sincronizarEstruturaDriveAutomatico() {
+  const agora = Date.now();
+  if (agora - ultimaSincronizacaoAutomatica < INTERVALO_MINIMO_SINCRONIZACAO_AUTOMATICA_MS) {
+    return null;
+  }
+  ultimaSincronizacaoAutomatica = agora;
+  try {
+    return await sincronizarEstruturaDrive();
+  } catch (erro) {
+    // Não "queima" a janela inteira por causa de uma falha pontual (ex.:
+    // sem internet por um instante) — libera para tentar de novo já na
+    // próxima vez que a tela abrir, em vez de esperar os 5 minutos.
+    ultimaSincronizacaoAutomatica = 0;
+    throw erro;
+  }
 }

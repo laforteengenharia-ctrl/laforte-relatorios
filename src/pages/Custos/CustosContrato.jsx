@@ -9,6 +9,9 @@ import "./CustosContrato.css";
 // GoogleAppsScript_Code.gs e processar-nota-fiscal/index.ts.
 const CATEGORIAS_CUSTO = [
   "Alvenaria",
+  "Concreto",
+  "Ferro",
+  "Aço",
   "Pintura",
   "Serviços Gerais",
   "Hidráulica",

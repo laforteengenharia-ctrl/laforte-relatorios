@@ -1,0 +1,96 @@
+.medicao-contrato { width: 100%; max-width: 1180px; margin: 0 auto; padding: 24px 30px 48px; color: #000; font-family: "Segoe UI", Arial, sans-serif; }
+.medicao-contrato-cabecalho { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
+.medicao-contrato-voltar { min-height: 42px; padding: 9px 16px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; cursor: pointer; font: inherit; font-size: 15px; font-weight: 600; }
+.medicao-contrato-voltar:hover { background: #f8fafc; border-color: #9eacb9; }
+.medicao-contrato-identificacao { flex: 1 1 260px; text-align: center; }
+.medicao-contrato-identificacao h1 { margin: 0; color: #000; font-family: inherit; font-size: clamp(26px, 3.4vw, 34px); font-weight: 650; line-height: 1.25; }
+.medicao-contrato-identificacao p { margin: 6px 0 0; color: #000; font-size: 15px; line-height: 1.5; }
+.medicao-contrato-aviso { margin: 14px 0 22px; color: #52514e; font-size: 13px; line-height: 1.5; text-align: center; }
+.medicao-contrato-cartao { margin-bottom: 20px; padding: 22px; color: #000; background: #fff; border: 1px solid #d8e0e8; border-radius: 12px; box-shadow: 0 4px 14px rgba(22, 36, 52, .04); }
+.medicao-contrato-cartao h2 { margin: 0 0 16px; color: #000; font-size: 19px; font-weight: 650; }
+.medicao-contrato-vazio { display: flex; min-height: 80px; align-items: center; justify-content: center; gap: 8px; padding: 18px; color: #000; background: #f8fafc; border: 1px dashed #cbd5df; border-radius: 10px; text-align: center; font-size: 14px; flex-wrap: wrap; }
+.medicao-contrato-erro { padding: 14px 16px; color: #9f2424; background: #fdf1f1; border: 1px solid #f0cccc; border-radius: 8px; font-size: 14px; }
+.medicao-contrato-erro-formulario { margin: 10px 0 0; color: #9f2424; font-size: 13px; }
+.medicao-contrato-sucesso { margin: 10px 0 0; color: #176b45; font-size: 13px; font-weight: 600; }
+.medicao-contrato-link-botao { padding: 0; color: #176b76; background: none; border: 0; cursor: pointer; font: inherit; font-size: 14px; font-weight: 650; text-decoration: underline; }
+
+.medicao-contrato-tabela-wrap { overflow-x: auto; margin-bottom: 18px; }
+.medicao-contrato-tabela { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.medicao-contrato-tabela th, .medicao-contrato-tabela td { padding: 10px 12px; border-bottom: 1px solid #e5e9ee; text-align: left; white-space: nowrap; }
+.medicao-contrato-tabela thead th { color: #52514e; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .02em; background: #f8fafc; }
+.medicao-contrato-tabela tfoot td { border-bottom: 0; border-top: 2px solid #d8e0e8; font-weight: 650; }
+.medicao-contrato-valor { text-align: right; font-variant-numeric: tabular-nums; }
+.medicao-contrato-unidade { color: #52514e; font-size: 12px; }
+.medicao-contrato-acoes-celula { display: flex; gap: 6px; white-space: nowrap; }
+.medicao-contrato-acoes-celula button { min-height: 32px; padding: 6px 10px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; }
+.medicao-contrato-acoes-celula button:hover:not(:disabled) { background: #f5f7f9; }
+.medicao-contrato-acoes-celula button:disabled { opacity: .6; cursor: default; }
+.medicao-contrato-linha-edicao input { width: 100%; min-width: 90px; padding: 6px 8px; border: 1px solid #cbd5df; border-radius: 6px; font: inherit; font-size: 13px; }
+.medicao-contrato-tabela-medicao input[type="number"] { width: 110px; padding: 6px 8px; border: 1px solid #cbd5df; border-radius: 6px; font: inherit; font-size: 13px; text-align: right; }
+.medicao-contrato-tabela-medicao input.medicao-contrato-input-alerta { border-color: #e0a100; background: #fff8e8; }
+
+.medicao-contrato-form-item { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding-top: 14px; border-top: 1px solid #eef1f4; }
+.medicao-contrato-campo { display: flex; flex-direction: column; gap: 4px; color: #000; font-size: 13px; font-weight: 600; }
+.medicao-contrato-campo input { min-height: 38px; padding: 7px 10px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; font: inherit; font-size: 14px; font-weight: 400; }
+.medicao-contrato-campo-descricao { flex: 1 1 220px; }
+.medicao-contrato-valor-campo { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 10px; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; }
+.medicao-contrato-valor-campo span { color: #52514e; font-size: 13px; }
+.medicao-contrato-valor-campo input { flex: 1; min-width: 80px; padding: 7px 0; border: 0; }
+.medicao-contrato-adicionar { min-height: 38px; padding: 9px 16px; color: #fff; background: #176b76; border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 650; white-space: nowrap; }
+.medicao-contrato-adicionar:hover:not(:disabled) { background: #125862; }
+.medicao-contrato-adicionar:disabled { opacity: .65; cursor: wait; }
+
+.medicao-contrato-info-medicao { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; color: #000; font-size: 14px; font-weight: 600; }
+.medicao-contrato-medicao-anterior { color: #52514e; font-size: 13px; font-style: italic; }
+
+.medicao-contrato-financeiro-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.medicao-contrato-financeiro-card { display: flex; flex-direction: column; gap: 6px; padding: 16px 20px; color: #000; background: #f8fafc; border: 1px solid #e0e6ec; border-radius: 10px; }
+.medicao-contrato-financeiro-card span { color: #52514e; font-size: 12.5px; font-weight: 600; }
+.medicao-contrato-financeiro-card strong { font-size: 22px; font-weight: 700; }
+.medicao-contrato-financeiro-destaque { background: #eef6f6; border-color: #bfe0e0; }
+.medicao-contrato-financeiro-negativo { color: #9f2424; }
+.medicao-contrato-financeiro-editavel { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; color: inherit; background: none; border: 0; cursor: pointer; font: inherit; text-align: left; }
+.medicao-contrato-financeiro-editar-icone { color: #176b76; font-size: 11.5px; font-weight: 600; }
+.medicao-contrato-financeiro-edicao { display: flex; flex-direction: column; gap: 8px; }
+.medicao-contrato-financeiro-edicao-botoes { display: flex; gap: 8px; }
+.medicao-contrato-financeiro-edicao-botoes button { min-height: 32px; padding: 6px 12px; color: #fff; background: #176b76; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 650; }
+.medicao-contrato-financeiro-edicao-botoes button:last-child { color: #000; background: #fff; border: 1px solid #cbd5df; }
+.medicao-contrato-financeiro-edicao-botoes button:disabled { opacity: .6; cursor: default; }
+.medicao-contrato-financeiro-medicoes { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 14px; border-top: 1px solid #eef1f4; }
+.medicao-contrato-financeiro-medicao-item { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; color: #000; background: #fff; border: 1px solid #e0e6ec; border-radius: 8px; min-width: 120px; }
+.medicao-contrato-financeiro-medicao-item span { color: #52514e; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .02em; }
+.medicao-contrato-financeiro-medicao-item strong { font-size: 15px; font-weight: 700; }
+
+.medicao-contrato-abas { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid #d8e0e8; }
+.medicao-contrato-aba { min-height: 40px; padding: 10px 18px; color: #52514e; background: #f8fafc; border: 1px solid #d8e0e8; border-bottom: 0; border-radius: 8px 8px 0 0; cursor: pointer; font: inherit; font-size: 14px; font-weight: 650; }
+.medicao-contrato-aba:hover { background: #eef1f4; }
+.medicao-contrato-aba-ativa, .medicao-contrato-aba-ativa:hover { color: #fff; background: #176b76; border-color: #176b76; }
+
+.medicao-contrato-resumo-medicao { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.medicao-contrato-resumo-card { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; color: #000; background: #f8fafc; border: 1px solid #e0e6ec; border-radius: 10px; }
+.medicao-contrato-resumo-card span { color: #52514e; font-size: 12.5px; font-weight: 600; }
+.medicao-contrato-resumo-card strong { font-size: 22px; font-weight: 700; }
+
+.medicao-contrato-acoes-medicao { display: flex; flex-wrap: wrap; gap: 10px; }
+.medicao-contrato-salvar { min-height: 42px; padding: 10px 18px; color: #fff; background: #2563eb; border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 700; }
+.medicao-contrato-salvar:hover:not(:disabled) { background: #1d4fc4; }
+.medicao-contrato-salvar:disabled { opacity: .65; cursor: wait; }
+.medicao-contrato-lancar-receber { min-height: 42px; padding: 10px 18px; color: #fff; background: #0f766e; border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 700; }
+.medicao-contrato-lancar-receber:hover:not(:disabled) { background: #0c5f58; }
+.medicao-contrato-lancar-receber:disabled { opacity: .6; cursor: default; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+@media (max-width: 760px) {
+  .medicao-contrato-cabecalho { flex-direction: column; align-items: stretch; }
+  .medicao-contrato-resumo-medicao { grid-template-columns: 1fr; }
+  .medicao-contrato-financeiro-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+  .medicao-contrato { padding: 18px 14px 30px; }
+  .medicao-contrato-cartao { padding: 16px 14px; }
+  .medicao-contrato-form-item { flex-direction: column; align-items: stretch; }
+  .medicao-contrato-tabela th, .medicao-contrato-tabela td { padding: 8px 9px; }
+  .medicao-contrato-abas { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .medicao-contrato-aba { white-space: nowrap; }
+}

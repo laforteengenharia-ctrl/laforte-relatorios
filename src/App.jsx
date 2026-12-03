@@ -13,6 +13,8 @@ const Medicoes = lazy(() => import("./pages/Medicoes/Medicoes"));
 const Fotos = lazy(() => import("./pages/Fotos/Fotos"));
 const CustosFrente = lazy(() => import("./pages/Custos/CustosFrente"));
 const CustosContrato = lazy(() => import("./pages/Custos/CustosContrato"));
+const MedicaoContrato = lazy(() => import("./pages/MedicaoContrato/MedicaoContrato"));
+const GestaoCustos = lazy(() => import("./pages/GestaoCustos/GestaoCustos"));
 const Usuarios = lazy(() => import("./pages/Usuarios/Usuarios"));
 const Login = lazy(() => import("./pages/Login/Login"));
 const Backup = lazy(() => import("./pages/Backup/Backup"));
@@ -46,6 +48,10 @@ function App() {
   // usuário: "frente" (veio da própria obra) ou "custos_contrato" (veio do
   // painel de custos do contrato, que lista todas as frentes de uma vez).
   const [origemCustosFrente, setOrigemCustosFrente] = useState("frente");
+  // Para onde o botão "voltar" da tela de Custos do contrato deve mandar o
+  // usuário: "contrato" (veio da própria página do contrato) ou
+  // "gestao_custos" (veio da Visão geral de todos os contratos).
+  const [origemCustosContrato, setOrigemCustosContrato] = useState("contrato");
 
 
   // =====================================================
@@ -132,6 +138,16 @@ function App() {
     setFrenteSelecionada(frente);
     setOrigemCustosFrente("custos_contrato");
     setPagina("custos_frente");
+  }
+
+  // =====================================================
+  // ABRIR CUSTOS DE UM CONTRATO A PARTIR DA GESTÃO DE CUSTOS
+  // =====================================================
+
+  function abrirCustosDoContratoNaGestao(contrato) {
+    setContratoSelecionado(contrato);
+    setOrigemCustosContrato("gestao_custos");
+    setPagina("custos_contrato");
   }
 
   // =====================================================
@@ -276,7 +292,7 @@ function App() {
     return (
       <CustosContrato
         contratoSelecionado={contratoSelecionado}
-        voltar={() => setPagina("contrato")}
+        voltar={() => setPagina(origemCustosContrato)}
         abrirCustosDaFrente={abrirCustosDaFrenteNoContrato}
       />
     );
@@ -371,12 +387,48 @@ function App() {
             <span className="area-contrato-icone" aria-hidden="true">📷</span>
             <strong>Relatórios fotográficos</strong>
           </button>
-          <button type="button" className="area-contrato" onClick={() => abrirAreaContrato("custos_contrato")}>
+          <button
+            type="button"
+            className="area-contrato"
+            onClick={() => {
+              setOrigemCustosContrato("contrato");
+              abrirAreaContrato("custos_contrato");
+            }}
+          >
             <span className="area-contrato-icone" aria-hidden="true">💰</span>
             <strong>Custos</strong>
           </button>
+          <button type="button" className="area-contrato" onClick={() => abrirAreaContrato("medicao_contrato")}>
+            <span className="area-contrato-icone" aria-hidden="true">🧾</span>
+            <strong>Medição</strong>
+          </button>
         </nav>
       </div>
+    );
+  }
+
+  // =====================================================
+  // PÁGINA DE MEDIÇÃO (planilha de valor a cobrar) DO CONTRATO
+  // =====================================================
+
+  function renderMedicaoContrato() {
+    if (!contratoSelecionado) {
+      return (
+        <div style={{ padding: "30px" }}>
+          <h1>Nenhum contrato selecionado</h1>
+          <button type="button" onClick={() => setPagina("contratos")}>
+            Voltar para Contratos
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <MedicaoContrato
+        contratoSelecionado={contratoSelecionado}
+        voltar={() => setPagina("contrato")}
+        abrirRelatorios={() => setPagina("relatorios")}
+      />
     );
   }
 
@@ -490,6 +542,12 @@ function App() {
 
       case "custos_contrato":
         return renderCustosContrato();
+
+      case "medicao_contrato":
+        return renderMedicaoContrato();
+
+      case "gestao_custos":
+        return <GestaoCustos abrirCustosDoContrato={abrirCustosDoContratoNaGestao} />;
 
       case "fotos":
         return renderFotos();

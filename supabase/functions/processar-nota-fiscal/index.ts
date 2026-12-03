@@ -7,6 +7,9 @@ const corsHeaders = {
 // Categorias fixas usadas em Custos (CustosFrente.jsx). Mantenha em sincronia.
 const CATEGORIAS_CUSTO = [
   "Alvenaria",
+  "Concreto",
+  "Ferro",
+  "Aço",
   "Pintura",
   "Serviços Gerais",
   "Hidráulica",
@@ -45,17 +48,38 @@ function aguardar(ms: number): Promise<void> {
 
 // O nível gratuito do Gemini volta e meia responde 503 ("sobrecarregado,
 // tente novamente") ou 429 (limite momentâneo) — tentamos de novo sozinhos
-// algumas vezes antes de devolver erro ao usuário.
-async function chamarGeminiComRetentativa(url: string, opcoes: RequestInit, tentativas = 5): Promise<Response> {
+// algumas vezes antes de desistir deste modelo e passar para o próximo
+// da lista (ver MODELOS_GEMINI_EM_ORDEM).
+async function chamarGeminiComRetentativa(url: string, opcoes: RequestInit, tentativas = 3): Promise<Response> {
   let ultimaResposta: Response | null = null;
   for (let tentativa = 1; tentativa <= tentativas; tentativa++) {
     const resposta = await fetch(url, opcoes);
     if (resposta.status !== 503 && resposta.status !== 429) return resposta;
     ultimaResposta = resposta;
-    if (tentativa < tentativas) await aguardar(2000 * tentativa);
+    if (tentativa < tentativas) await aguardar(1500 * tentativa);
   }
   return ultimaResposta as Response;
 }
+
+function ocultarChave(texto: string, apiKey: string): string {
+  return texto.replace(new RegExp(apiKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), "[chave ocultada]");
+}
+
+// A Google já renomeou/descontinuou o modelo "flash" gratuito mais de uma
+// vez sem aviso prévio (ex.: "gemini-2.5-flash" parou de responder para
+// chaves novas em 24/11/2026, e tivemos que trocar para "gemini-3.8-flash").
+// Em vez de depender de um único nome fixo — que quebra a importação de
+// nota fiscal inteira assim que a Google troca de novo — tentamos uma
+// lista de modelos candidatos nesta ordem; o primeiro que responder OK é
+// usado. Isso cobre tanto o caso de um nome ter sido descontinuado quanto
+// o caso de um modelo específico não estar disponível no nível gratuito
+// desta chave.
+const MODELOS_GEMINI_EM_ORDEM = [
+  "gemini-3.8-flash",
+  "gemini-flash-latest",
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite",
+];
 
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
@@ -105,44 +129,79 @@ Deno.serve(async (request: Request) => {
     // recurso não gerar custo: o modelo "flash" tem uso gratuito dentro de
     // limites bem acima do volume esperado aqui (algumas notas por semana).
     const dadosBase64 = arquivo.dataUrl.replace(/^data:application\/pdf;base64,/i, "");
-    // "gemini-2.5-flash" deixou de estar disponível para novas chaves (erro
-    // 404 confirmado em produção em 24/11/2026, orientando usar este modelo).
-    const modeloGemini = "gemini-3.8-flash";
-    const resposta = await chamarGeminiComRetentativa(
-      `https://generativelanguage.googleapis.com/v1beta/models/${modeloGemini}:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: instrucoes },
-                { inline_data: { mime_type: "application/pdf", data: dadosBase64 } },
-              ],
-            },
-          ],
-          generationConfig: {
-            response_mime_type: "application/json",
-            maxOutputTokens: 8192,
-          },
-        }),
-      },
-    );
 
-    const resultado = await resposta.json();
-    if (!resposta.ok) {
-      const detalhe = String(resultado?.error?.message || "Falha na chamada da API.")
-        .replace(new RegExp(apiKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), "[chave ocultada]");
-      console.error("Gemini invoice request failed:", resposta.status, detalhe);
-      if (resposta.status === 503 || resposta.status === 429) {
+    const corpoRequisicaoGemini = JSON.stringify({
+      contents: [
+        {
+          parts: [
+            { text: instrucoes },
+            { inline_data: { mime_type: "application/pdf", data: dadosBase64 } },
+          ],
+        },
+      ],
+      generationConfig: {
+        response_mime_type: "application/json",
+        maxOutputTokens: 8192,
+      },
+    });
+
+    // Tenta cada modelo candidato em ordem até um responder OK. Guardamos o
+    // último erro (de texto e status) para, se todos falharem, devolver uma
+    // mensagem específica em vez do genérico "non-2xx status code".
+    let respostaOk: Response | null = null;
+    let modeloUsado = "";
+    let ultimoModeloTentado = "";
+    let ultimoErroStatus = 0;
+    let ultimoErroDetalhe = "";
+
+    for (const modelo of MODELOS_GEMINI_EM_ORDEM) {
+      ultimoModeloTentado = modelo;
+      const respostaModelo = await chamarGeminiComRetentativa(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: corpoRequisicaoGemini,
+        },
+      );
+
+      if (respostaModelo.ok) {
+        respostaOk = respostaModelo;
+        modeloUsado = modelo;
+        break;
+      }
+
+      let corpoErro: Record<string, unknown> = {};
+      try {
+        corpoErro = await respostaModelo.json();
+      } catch {
+        // Resposta sem corpo JSON (ex.: página de erro de gateway) — segue
+        // com a mensagem padrão abaixo.
+      }
+      ultimoErroStatus = respostaModelo.status;
+      ultimoErroDetalhe = ocultarChave(
+        String((corpoErro?.error as Record<string, unknown>)?.message || "Falha na chamada da API."),
+        apiKey,
+      );
+      console.error(`Gemini (modelo "${modelo}") falhou:`, respostaModelo.status, ultimoErroDetalhe);
+    }
+
+    if (!respostaOk) {
+      if (ultimoErroStatus === 503 || ultimoErroStatus === 429) {
         return Response.json(
-          { error: "O serviço de IA (Gemini, nível gratuito) está temporariamente sobrecarregado. Aguarde um instante e tente novamente." },
+          { error: "O serviço de IA (Gemini, nível gratuito) está temporariamente sobrecarregado ou com limite atingido. Aguarde um instante e tente novamente." },
           { status: 503, headers: corsHeaders },
         );
       }
-      return Response.json({ error: `Gemini (${resposta.status}): ${detalhe}` }, { status: 502, headers: corsHeaders });
+      return Response.json(
+        { error: `Não foi possível processar a nota fiscal com nenhum modelo de IA disponível (último modelo tentado: "${ultimoModeloTentado}", erro ${ultimoErroStatus}: ${ultimoErroDetalhe}).` },
+        { status: 502, headers: corsHeaders },
+      );
     }
+
+    console.log(`Nota fiscal "${nomeArquivo}" processada com o modelo Gemini "${modeloUsado}".`);
+
+    const resultado = await respostaOk.json();
 
     const texto = resultado?.candidates?.[0]?.content?.parts?.[0]?.text;
     let parseado: Record<string, unknown> = {};

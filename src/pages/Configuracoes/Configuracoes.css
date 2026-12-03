@@ -102,6 +102,38 @@
   border-bottom: 1px solid #fee2e2;
 }
 
+.configuracoes-lista-alternar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 16px 24px;
+  border: none;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #172033;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.configuracoes-lista-alternar:hover {
+  background: #f1f5f9;
+}
+
+.configuracoes-seta {
+  display: inline-block;
+  color: #475569;
+  font-size: 13px;
+  transition: transform .15s ease;
+}
+
+.configuracoes-seta.recolhida {
+  transform: rotate(-90deg);
+}
+
 .configuracoes-tabela-wrap {
   overflow-x: auto;
 }

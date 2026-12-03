@@ -4,8 +4,88 @@ import { supabase } from "../../services/supabase";
 import {
   criarPastaFrenteNoDrive,
   moverPastaFrenteNoDrive,
-  sincronizarEstruturaDrive,
+  moverMedicaoFrenteNoDrive,
+  sincronizarEstruturaDriveAutomatico,
 } from "../../services/estruturaDrive";
+import { obterTokenDrive } from "../../services/driveAuth";
+import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
+import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
+
+function formatarMoeda(valor) {
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  }).format(Number(valor) || 0);
+}
+
+function valorLancamentoFrente(item) {
+  if (item.valor != null) return Number(item.valor) || 0;
+  return (Number(item.quantidade) || 1) * (Number(item.valor_unitario) || 0);
+}
+
+// ============================================================
+// TRANSFERÊNCIA PARCIAL — consultas/gravações diretas no Apps Script
+// (mesmo endpoint/padrão usado em Fotos.jsx e CustosFrente.jsx), usadas só
+// para montar a lista de períodos/categorias disponíveis na frente de
+// origem e, na confirmação, mover as medições de fotos e replicar os
+// lançamentos de custo selecionados na frente nova.
+// ============================================================
+
+async function listarMedicoesDoDrive(drivePastaId) {
+  const token = await obterTokenDrive();
+  const url =
+    `${GOOGLE_DRIVE_SCRIPT_URL}?drive_pasta_id=${encodeURIComponent(drivePastaId)}` +
+    `&acao=listar_medicoes&token=${encodeURIComponent(token)}`;
+  const respostaHttp = await fetchComRetentativa(url);
+  const dados = await respostaHttp.json();
+  if (!respostaHttp.ok || !dados.ok) {
+    throw new Error(
+      dados.erro_auth
+        ? "Sua sessão expirou. Faça login novamente para continuar."
+        : dados.erro || "Não foi possível consultar as medições no Drive."
+    );
+  }
+  return Array.isArray(dados.medicoes) ? dados.medicoes : [];
+}
+
+async function listarCustosDoDrive({ drivePastaId, contratoNumero, frenteNome }) {
+  const token = await obterTokenDrive();
+  const parametros = new URLSearchParams({
+    acao: "listar_custos",
+    drive_pasta_id: String(drivePastaId || ""),
+    contrato_numero: String(contratoNumero || ""),
+    frente_nome: String(frenteNome || ""),
+    token,
+  });
+  const respostaHttp = await fetchComRetentativa(`${GOOGLE_DRIVE_SCRIPT_URL}?${parametros.toString()}`);
+  const dados = await respostaHttp.json();
+  if (!respostaHttp.ok || !dados.ok) {
+    throw new Error(
+      dados.erro_auth
+        ? "Sua sessão expirou. Faça login novamente para continuar."
+        : dados.erro || "Não foi possível consultar os custos no Drive."
+    );
+  }
+  return Array.isArray(dados.lancamentos) ? dados.lancamentos : [];
+}
+
+async function enviarAcaoPlanilhaDrive(payload) {
+  const token = await obterTokenDrive();
+  const respostaHttp = await fetchComRetentativa(GOOGLE_DRIVE_SCRIPT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ ...payload, token }),
+  });
+  const resultado = await respostaHttp.json();
+  if (!respostaHttp.ok || !resultado?.ok) {
+    throw new Error(
+      resultado?.erro_auth
+        ? "Sua sessão expirou. Faça login novamente para continuar."
+        : resultado?.erro || "O Drive não confirmou a operação."
+    );
+  }
+  return resultado;
+}
 
 export default function Frentes({
   contratoSelecionado: contratoSelecionadoProp,
@@ -33,6 +113,20 @@ export default function Frentes({
 
   const [transferindoId, setTransferindoId] = useState(null);
   const [novoContratoId, setNovoContratoId] = useState("");
+
+  // Transferência PARCIAL: a frente de origem continua existindo no
+  // contrato atual (normalmente ela é finalizada manualmente depois, com o
+  // botão "Finalizar obra") e uma frente NOVA é criada no contrato de
+  // destino, recebendo só os períodos de fotos e os lançamentos de custo
+  // que o usuário escolher abaixo — nada é levado por padrão.
+  const [carregandoOpcoesTransferencia, setCarregandoOpcoesTransferencia] = useState(false);
+  const [erroOpcoesTransferencia, setErroOpcoesTransferencia] = useState("");
+  const [periodosTransferencia, setPeriodosTransferencia] = useState([]); // [{numero, nome, id}]
+  const [lancamentosTransferencia, setLancamentosTransferencia] = useState([]);
+  const [periodosFotosSelecionados, setPeriodosFotosSelecionados] = useState(() => new Set());
+  const [periodosCustosSelecionados, setPeriodosCustosSelecionados] = useState(() => new Set());
+  const [categoriasCustosSelecionadas, setCategoriasCustosSelecionadas] = useState(() => new Set());
+  const [progressoTransferencia, setProgressoTransferencia] = useState("");
 
   const [carregandoContratos, setCarregandoContratos] = useState(true);
   const [carregandoFrentes, setCarregandoFrentes] = useState(false);
@@ -147,8 +241,11 @@ export default function Frentes({
 
     async function sincronizarEmSegundoPlano() {
       try {
-        const { totais, avisos } = await sincronizarEstruturaDrive();
-        if (!ativo) return;
+        const resultadoSincronizacao = await sincronizarEstruturaDriveAutomatico();
+        // null = pulou a sincronização porque já rodou há pouco tempo nesta
+        // aba (ver estruturaDrive.js) — não mexe no aviso nem recarrega nada.
+        if (!ativo || !resultadoSincronizacao) return;
+        const { totais, avisos } = resultadoSincronizacao;
 
         const mudou =
           totais.contratosNovos ||
@@ -657,39 +754,174 @@ export default function Frentes({
   }
 
   // ============================================================
-  // TRANSFERÊNCIA
+  // TRANSFERÊNCIA PARCIAL
   // ============================================================
+  // Diferente da antiga "mudar contrato" (que só reatribuía a mesma frente
+  // para outro contrato e levava tudo junto), esta transferência CRIA uma
+  // frente nova no contrato de destino e leva só os períodos de fotos e os
+  // lançamentos de custo escolhidos abaixo (por período/medição ou por
+  // categoria) — nada é levado por padrão. A frente original continua
+  // existindo no contrato atual, com o que não foi selecionado (uso típico:
+  // o saldo do contrato acaba, abre-se um novo contrato como "retirada", e
+  // só o período/categoria de custo mais recente precisa seguir para lá).
 
   function iniciarTransferencia(frente) {
     setEditandoId(null);
     setNome("");
     setTransferindoId(frente.id);
     setNovoContratoId("");
+    setPeriodosTransferencia([]);
+    setLancamentosTransferencia([]);
+    setPeriodosFotosSelecionados(new Set());
+    setPeriodosCustosSelecionados(new Set());
+    setCategoriasCustosSelecionadas(new Set());
+    setErroOpcoesTransferencia("");
+    setProgressoTransferencia("");
+    carregarOpcoesTransferencia(frente);
   }
 
   function cancelarTransferencia() {
     setTransferindoId(null);
     setNovoContratoId("");
+    setPeriodosTransferencia([]);
+    setLancamentosTransferencia([]);
+    setPeriodosFotosSelecionados(new Set());
+    setPeriodosCustosSelecionados(new Set());
+    setCategoriasCustosSelecionadas(new Set());
+    setErroOpcoesTransferencia("");
   }
 
-  async function transferirFrente(frente) {
+  // Busca, direto no Drive, as medições (pastas de fotos) e os lançamentos
+  // de custo já existentes nesta frente, só para montar as opções de
+  // seleção. Sem pasta no Drive não há nada para escolher — a transferência
+  // vai só criar a frente vazia no destino.
+  async function carregarOpcoesTransferencia(frente) {
+    if (!frente.drive_pasta_id) {
+      setPeriodosTransferencia([]);
+      setLancamentosTransferencia([]);
+      return;
+    }
+
+    const contratoOrigem = contratos.find(
+      (contrato) => Number(contrato.id) === Number(contratoSelecionado)
+    );
+
+    setCarregandoOpcoesTransferencia(true);
+    setErroOpcoesTransferencia("");
+
+    try {
+      const [medicoes, lancamentos] = await Promise.all([
+        listarMedicoesDoDrive(frente.drive_pasta_id),
+        listarCustosDoDrive({
+          drivePastaId: frente.drive_pasta_id,
+          contratoNumero: contratoOrigem?.numero,
+          frenteNome: frente.nome,
+        }),
+      ]);
+
+      setPeriodosTransferencia(medicoes);
+      setLancamentosTransferencia(lancamentos);
+    } catch (erro) {
+      console.error("Erro ao consultar fotos/custos da frente para transferência:", erro);
+      setErroOpcoesTransferencia(
+        erro.message || "Não foi possível consultar as fotos e os custos desta frente no Drive."
+      );
+    } finally {
+      setCarregandoOpcoesTransferencia(false);
+    }
+  }
+
+  function alternarNoConjunto(definirConjunto, chave) {
+    definirConjunto((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(chave)) novo.delete(chave);
+      else novo.add(chave);
+      return novo;
+    });
+  }
+
+  // Categorias com lançamento nesta frente (só essas viram opção), cada uma
+  // com o subtotal somando todos os períodos.
+  const categoriasTransferenciaDisponiveis = useMemo(() => {
+    const mapa = new Map();
+    lancamentosTransferencia.forEach((item) => {
+      const nomeCategoria = item.categoria || "Sem categoria";
+      mapa.set(nomeCategoria, (mapa.get(nomeCategoria) || 0) + valorLancamentoFrente(item));
+    });
+    return Array.from(mapa.entries())
+      .map(([categoria, subtotal]) => ({ categoria, subtotal }))
+      .sort((a, b) => a.categoria.localeCompare(b.categoria, "pt-BR"));
+  }, [lancamentosTransferencia]);
+
+  // Subtotal de custos por período (chave "sem-medicao" para lançamentos
+  // fora de qualquer medição).
+  const subtotalCustoPorPeriodo = useMemo(() => {
+    const mapa = new Map();
+    lancamentosTransferencia.forEach((item) => {
+      const chave = item.medicao_numero ? String(Number(item.medicao_numero)) : "sem-medicao";
+      mapa.set(chave, (mapa.get(chave) || 0) + valorLancamentoFrente(item));
+    });
+    return mapa;
+  }, [lancamentosTransferencia]);
+
+  const periodosCustoDisponiveis = useMemo(() => {
+    const lista = Array.from(subtotalCustoPorPeriodo.entries()).map(([chave, subtotal]) => {
+      if (chave === "sem-medicao") {
+        return { chave, titulo: "Sem medição vinculada", subtotal };
+      }
+      const medicaoCorrespondente = periodosTransferencia.find(
+        (medicao) => String(medicao.numero) === chave
+      );
+      return {
+        chave,
+        titulo: medicaoCorrespondente ? medicaoCorrespondente.nome : "Medição " + chave,
+        subtotal,
+      };
+    });
+    return lista.sort((a, b) => {
+      if (a.chave === "sem-medicao") return 1;
+      if (b.chave === "sem-medicao") return -1;
+      return Number(a.chave) - Number(b.chave);
+    });
+  }, [subtotalCustoPorPeriodo, periodosTransferencia]);
+
+  // Lançamentos que vão para o contrato novo: pelo período selecionado OU
+  // pela categoria selecionada (sem duplicar quando os dois batem).
+  const lancamentosParaTransferir = useMemo(() => {
+    return lancamentosTransferencia.filter((item) => {
+      const chavePeriodo = item.medicao_numero ? String(Number(item.medicao_numero)) : "sem-medicao";
+      const nomeCategoria = item.categoria || "Sem categoria";
+      return periodosCustosSelecionados.has(chavePeriodo) || categoriasCustosSelecionadas.has(nomeCategoria);
+    });
+  }, [lancamentosTransferencia, periodosCustosSelecionados, categoriasCustosSelecionadas]);
+
+  const totalCustoSelecionado = useMemo(
+    () => lancamentosParaTransferir.reduce((soma, item) => soma + valorLancamentoFrente(item), 0),
+    [lancamentosParaTransferir]
+  );
+
+  const totalCustoFrenteOrigem = useMemo(
+    () => lancamentosTransferencia.reduce((soma, item) => soma + valorLancamentoFrente(item), 0),
+    [lancamentosTransferencia]
+  );
+
+  async function confirmarTransferenciaParcial(frente) {
     if (!novoContratoId) {
       alert("Selecione o novo contrato.");
       return;
     }
 
-    if (
-      Number(novoContratoId) ===
-      Number(contratoSelecionado)
-    ) {
+    if (Number(novoContratoId) === Number(contratoSelecionado)) {
       alert("A frente já pertence a este contrato.");
       return;
     }
 
+    const contratoOrigem = contratos.find(
+      (contrato) => Number(contrato.id) === Number(contratoSelecionado)
+    );
+
     const contratoDestino = contratos.find(
-      (contrato) =>
-        Number(contrato.id) ===
-        Number(novoContratoId)
+      (contrato) => Number(contrato.id) === Number(novoContratoId)
     );
 
     if (!contratoDestino) {
@@ -697,19 +929,20 @@ export default function Frentes({
       return;
     }
 
-    const situacaoAtual =
-      frente.situacao || "em_andamento";
+    const nenhumaSelecao = periodosFotosSelecionados.size === 0 && lancamentosParaTransferir.length === 0;
 
-    const situacaoTexto =
-      situacaoAtual === "finalizada"
-        ? "finalizada"
-        : "em andamento";
+    const resumoSelecao =
+      `${periodosFotosSelecionados.size} período(s) de fotos\n` +
+      `${lancamentosParaTransferir.length} lançamento(s) de custo (${formatarMoeda(totalCustoSelecionado)})`;
 
     const confirmar = window.confirm(
-      `Deseja transferir a frente "${frente.nome}" para:\n\n` +
+      (nenhumaSelecao
+        ? `Nenhuma foto ou custo foi selecionado — será criada a frente "${frente.nome}" vazia em:\n\n`
+        : `Deseja criar a frente "${frente.nome}" em:\n\n`) +
         `${contratoDestino.numero} - ${contratoDestino.nome}?\n\n` +
-        `A frente continuará com a situação "${situacaoTexto}" ` +
-        "e com os mesmos dados."
+        (nenhumaSelecao ? "" : `Vai junto: ${resumoSelecao}\n\n`) +
+        `O que não for selecionado continua na frente "${frente.nome}" do contrato atual` +
+        (contratoOrigem ? ` (${contratoOrigem.numero} - ${contratoOrigem.nome}).` : ".")
     );
 
     if (!confirmar) {
@@ -717,31 +950,19 @@ export default function Frentes({
     }
 
     setTransferindo(true);
+    setProgressoTransferencia("");
 
     try {
-      const {
-        data: frenteExistente,
-        error: erroBusca,
-      } = await supabase
+      const { data: frenteExistente, error: erroBusca } = await supabase
         .from("frentes")
         .select("id, nome")
-        .eq(
-          "contrato_id",
-          Number(novoContratoId)
-        )
+        .eq("contrato_id", Number(novoContratoId))
         .eq("nome", frente.nome.trim())
         .maybeSingle();
 
       if (erroBusca) {
-        console.error(
-          "Erro ao verificar frente no destino:",
-          erroBusca
-        );
-
-        alert(
-          `Não foi possível verificar o contrato de destino.\n\n${erroBusca.message}`
-        );
-
+        console.error("Erro ao verificar frente no destino:", erroBusca);
+        alert(`Não foi possível verificar o contrato de destino.\n\n${erroBusca.message}`);
         return;
       }
 
@@ -750,218 +971,149 @@ export default function Frentes({
           `O contrato de destino já possui uma frente chamada "${frente.nome}".\n\n` +
             "Renomeie uma das frentes antes de fazer a transferência."
         );
-
         return;
       }
 
-      const {
-        data: frentesDestino,
-        error: erroDestino,
-      } = await supabase
+      const { data: frentesDestino, error: erroDestino } = await supabase
         .from("frentes")
-        .select("id, ordem, status, situacao")
-        .eq(
-          "contrato_id",
-          Number(novoContratoId)
-        )
+        .select("id, ordem")
+        .eq("contrato_id", Number(novoContratoId))
         .eq("status", "ativo")
         .order("ordem", { ascending: true });
 
       if (erroDestino) {
-        console.error(
-          "Erro ao carregar frentes do destino:",
-          erroDestino
-        );
-
-        alert(
-          `Não foi possível carregar as frentes do contrato de destino.\n\n${erroDestino.message}`
-        );
-
+        console.error("Erro ao carregar frentes do destino:", erroDestino);
+        alert(`Não foi possível carregar as frentes do contrato de destino.\n\n${erroDestino.message}`);
         return;
       }
 
       const maiorOrdemDestino =
-        frentesDestino &&
-        frentesDestino.length > 0
-          ? Math.max(
-              ...frentesDestino.map((item) =>
-                Number(item.ordem || 0)
-              )
-            )
+        frentesDestino && frentesDestino.length > 0
+          ? Math.max(...frentesDestino.map((item) => Number(item.ordem || 0)))
           : 0;
 
-      const novaOrdem =
-        Math.max(1, maiorOrdemDestino + 1);
+      const novaOrdem = Math.max(1, maiorOrdemDestino + 1);
 
-      const {
-        data: frentesOrigemAtivas,
-      } = await supabase
+      const { data: novaFrente, error: erroCriacao } = await supabase
         .from("frentes")
-        .select("id, ordem")
-        .eq(
-          "contrato_id",
-          Number(contratoSelecionado)
-        )
-        .eq("status", "ativo")
-        .eq("situacao", "em_andamento");
+        .insert([
+          {
+            contrato_id: Number(novoContratoId),
+            nome: frente.nome.trim(),
+            drive_pasta_id: null,
+            ordem: novaOrdem,
+            status: "ativo",
+            situacao: "em_andamento",
+          },
+        ])
+        .select("id")
+        .single();
 
-      const maiorOrdemOrigem =
-        frentesOrigemAtivas &&
-        frentesOrigemAtivas.length > 0
-          ? Math.max(
-              ...frentesOrigemAtivas.map((item) =>
-                Number(item.ordem || 0)
-              )
-            )
-          : 0;
-
-      const ordemTemporaria =
-        Math.max(1, maiorOrdemOrigem + 1000);
-
-      const { error: erroTemporario } =
-        await supabase
-          .from("frentes")
-          .update({
-            ordem: ordemTemporaria,
-          })
-          .eq("id", frente.id);
-
-      if (erroTemporario) {
-        console.error(
-          "Erro ao preparar transferência:",
-          erroTemporario
-        );
-
-        alert(
-          `Não foi possível preparar a transferência.\n\n${erroTemporario.message}`
-        );
-
+      if (erroCriacao) {
+        console.error("Erro ao criar a frente no contrato de destino:", erroCriacao);
+        alert(`Não foi possível criar a frente no contrato de destino.\n\n${erroCriacao.message}`);
         return;
       }
 
-      const {
-        data: frentesAntigas,
-        error: erroAntigas,
-      } = await supabase
-        .from("frentes")
-        .select("id, ordem, situacao")
-        .eq(
-          "contrato_id",
-          Number(contratoSelecionado)
-        )
-        .eq("status", "ativo")
-        .eq("situacao", "em_andamento")
-        .neq("id", frente.id)
-        .order("ordem", { ascending: true });
-
-      if (erroAntigas) {
-        console.error(
-          "Erro ao reorganizar contrato antigo:",
-          erroAntigas
-        );
-
-        alert(
-          `Não foi possível reorganizar o contrato antigo.\n\n${erroAntigas.message}`
-        );
-
-        await carregarFrentes(
-          contratoSelecionado
-        );
-
-        return;
-      }
-
-      for (
-        let i = 0;
-        i < (frentesAntigas || []).length;
-        i++
-      ) {
-        const { error: erroOrdem } =
-          await supabase
-            .from("frentes")
-            .update({
-              ordem: i + 1,
-            })
-            .eq(
-              "id",
-              frentesAntigas[i].id
-            );
-
-        if (erroOrdem) {
-          console.error(
-            "Erro ao reorganizar frente:",
-            erroOrdem
-          );
-
-          alert(
-            `Não foi possível reorganizar as frentes.\n\n${erroOrdem.message}`
-          );
-
-          await carregarFrentes(
-            contratoSelecionado
-          );
-
-          return;
-        }
-      }
-
-      const {
-        error: erroTransferencia,
-      } = await supabase
-        .from("frentes")
-        .update({
-          contrato_id: Number(novoContratoId),
-          ordem: novaOrdem,
-          situacao: situacaoAtual,
-        })
-        .eq("id", frente.id);
-
-      if (erroTransferencia) {
-        console.error(
-          "Erro ao transferir frente:",
-          erroTransferencia
-        );
-
-        alert(
-          `Não foi possível transferir a frente.\n\n${erroTransferencia.message}`
-        );
-
-        await carregarFrentes(
-          contratoSelecionado
-        );
-
-        return;
-      }
-
-      if (frente.drive_pasta_id && contratoDestino.drive_pasta_id) {
+      // Pasta da frente nova no Drive (se o contrato de destino tiver pasta).
+      let drivePastaIdNovo = null;
+      if (contratoDestino.drive_pasta_id) {
         try {
-          await moverPastaFrenteNoDrive(
-            frente.drive_pasta_id,
-            situacaoAtual !== "finalizada",
-            contratoDestino.drive_pasta_id
-          );
+          drivePastaIdNovo = await criarPastaFrenteNoDrive(contratoDestino.drive_pasta_id, frente.nome.trim());
+          const { error: erroPasta } = await supabase
+            .from("frentes")
+            .update({ drive_pasta_id: drivePastaIdNovo })
+            .eq("id", novaFrente.id);
+          if (erroPasta) console.error("Falha ao salvar o ID da pasta da frente nova:", erroPasta);
         } catch (erroDrive) {
-          console.error("Falha ao mover a pasta da frente no Drive:", erroDrive);
+          console.error("Falha ao criar a pasta da frente nova no Drive:", erroDrive);
           alert(
-            "A frente foi transferida, mas não foi possível mover a pasta dela no Google Drive agora.\n\n" +
+            "A frente foi criada no contrato de destino, mas não foi possível criar a pasta dela no Google Drive agora.\n\n" +
               (erroDrive.message || "") +
-              "\n\nMova a pasta manualmente para o contrato de destino ou tente novamente mais tarde (a próxima sincronização não move pastas entre contratos automaticamente)."
+              "\n\nAs fotos e os custos selecionados não puderam ser movidos. Crie a pasta manualmente e tente mover o restante depois."
           );
         }
       }
 
+      const avisos = [];
+      let periodosFotosMovidos = 0;
+
+      if (drivePastaIdNovo && frente.drive_pasta_id) {
+        for (const numero of periodosFotosSelecionados) {
+          setProgressoTransferencia(`Movendo fotos da Medição ${numero}...`);
+          try {
+            await moverMedicaoFrenteNoDrive(frente.drive_pasta_id, numero, drivePastaIdNovo);
+            periodosFotosMovidos += 1;
+          } catch (erroDrive) {
+            console.error("Falha ao mover fotos da medição " + numero + ":", erroDrive);
+            avisos.push(`Fotos da Medição ${numero}: ${erroDrive.message || "falha ao mover"}.`);
+          }
+        }
+      } else if (periodosFotosSelecionados.size > 0) {
+        avisos.push("Nenhuma foto foi movida porque a pasta da frente nova no Drive não pôde ser criada.");
+      }
+
+      let custosMovidos = 0;
+      if (lancamentosParaTransferir.length > 0) {
+        if (drivePastaIdNovo) {
+          for (const item of lancamentosParaTransferir) {
+            setProgressoTransferencia(
+              `Movendo custo ${custosMovidos + 1} de ${lancamentosParaTransferir.length}: ${item.descricao}`
+            );
+            try {
+              await enviarAcaoPlanilhaDrive({
+                acao: "salvar_custo",
+                drive_pasta_id: String(drivePastaIdNovo),
+                contrato_numero: String(contratoDestino.numero),
+                frente_nome: String(frente.nome.trim()),
+                medicao_numero: item.medicao_numero || null,
+                medicao_inicio: item.medicao_inicio || "",
+                medicao_fim: item.medicao_fim || "",
+                lancamento: item,
+              });
+              await enviarAcaoPlanilhaDrive({
+                acao: "excluir_custo",
+                drive_pasta_id: String(frente.drive_pasta_id),
+                contrato_numero: String(contratoOrigem?.numero || ""),
+                frente_nome: String(frente.nome.trim()),
+                lancamento_id: String(item.id),
+              });
+              custosMovidos += 1;
+            } catch (erroCusto) {
+              console.error("Falha ao mover lançamento de custo:", item, erroCusto);
+              avisos.push(
+                `O lançamento "${item.descricao}" não foi movido: ${erroCusto.message || "falha na gravação"}. ` +
+                  (lancamentosParaTransferir.length - custosMovidos - 1) +
+                  " lançamento(s) restante(s) não foram tentados — abra a transferência de novo para continuar."
+              );
+              break;
+            }
+          }
+        } else {
+          avisos.push("Nenhum custo foi movido porque a pasta da frente nova no Drive não pôde ser criada.");
+        }
+      }
+
+      setProgressoTransferencia("");
       setTransferindoId(null);
       setNovoContratoId("");
+      setPeriodosTransferencia([]);
+      setLancamentosTransferencia([]);
+      setPeriodosFotosSelecionados(new Set());
+      setPeriodosCustosSelecionados(new Set());
+      setCategoriasCustosSelecionadas(new Set());
 
-      await carregarFrentes(
-        contratoSelecionado
-      );
+      await carregarFrentes(contratoSelecionado);
 
       alert(
-        `Frente "${frente.nome}" transferida com sucesso.`
+        `Frente "${frente.nome}" criada em ${contratoDestino.numero} - ${contratoDestino.nome}.\n\n` +
+          `${periodosFotosMovidos} período(s) de fotos e ${custosMovidos} lançamento(s) de custo movidos.\n\n` +
+          `A frente "${frente.nome}" continua no contrato atual com o que não foi selecionado.` +
+          (avisos.length ? "\n\nAvisos:\n- " + avisos.join("\n- ") : "")
       );
     } finally {
       setTransferindo(false);
+      setProgressoTransferencia("");
     }
   }
 
@@ -1924,7 +2076,7 @@ export default function Frentes({
                         Excluir
                       </button>
 
-                      {/* MUDAR CONTRATO */}
+                      {/* TRANSFERIR PARA OUTRO CONTRATO */}
 
                       <button
                         type="button"
@@ -1940,101 +2092,154 @@ export default function Frentes({
                           alterandoSituacao
                         }
                       >
-                        Mudar contrato
+                        Transferir para outro contrato
                       </button>
 
                     </div>
 
                     {/* =================================================
-                        TRANSFERÊNCIA
+                        TRANSFERÊNCIA PARCIAL
                     ================================================= */}
 
-                    {transferindoId ===
-                      frente.id && (
+                    {transferindoId === frente.id && (
                       <div className="frente-transferencia">
 
                         <div className="frente-transferencia-linha">
-
                           <select
-                            value={
-                              novoContratoId
-                            }
-                            onChange={(e) =>
-                              setNovoContratoId(
-                                e.target.value
-                              )
-                            }
-                            disabled={
-                              transferindo
-                            }
+                            value={novoContratoId}
+                            onChange={(e) => setNovoContratoId(e.target.value)}
+                            disabled={transferindo}
                           >
-                            <option value="">
-                              Selecione o novo
-                              contrato...
-                            </option>
-
+                            <option value="">Selecione o novo contrato...</option>
                             {contratos
-                              .filter(
-                                (contrato) =>
-                                  Number(
-                                    contrato.id
-                                  ) !==
-                                  Number(
-                                    contratoSelecionado
-                                  )
-                              )
-                              .map(
-                                (
-                                  contrato
-                                ) => (
-                                  <option
-                                    key={
-                                      contrato.id
-                                    }
-                                    value={
-                                      contrato.id
-                                    }
-                                  >
-                                    {
-                                      contrato.numero
-                                    }{" "}
-                                    -{" "}
-                                    {
-                                      contrato.nome
-                                    }
-                                  </option>
-                                )
-                              )}
+                              .filter((contrato) => Number(contrato.id) !== Number(contratoSelecionado))
+                              .map((contrato) => (
+                                <option key={contrato.id} value={contrato.id}>
+                                  {contrato.numero} - {contrato.nome}
+                                </option>
+                              ))}
                           </select>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              transferirFrente(
-                                frente
-                              )
-                            }
-                            disabled={
-                              transferindo
-                            }
-                          >
-                            {transferindo
-                              ? "Transferindo..."
-                              : "Transferir"}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={
-                              cancelarTransferencia
-                            }
-                            disabled={
-                              transferindo
-                            }
-                          >
+                          <button type="button" onClick={cancelarTransferencia} disabled={transferindo}>
                             Cancelar
                           </button>
+                        </div>
 
+                        <p className="frente-transferencia-explicacao">
+                          Cria a frente <strong>"{frente.nome}"</strong> no contrato escolhido, levando só o que for
+                          marcado abaixo. O que não for marcado continua aqui, nesta frente.
+                        </p>
+
+                        {!frente.drive_pasta_id && (
+                          <p className="frente-transferencia-aviso">
+                            Esta frente não tem pasta no Google Drive — não há fotos nem custos para escolher. A
+                            transferência vai só criar a frente vazia no contrato novo.
+                          </p>
+                        )}
+
+                        {carregandoOpcoesTransferencia && (
+                          <p className="frente-transferencia-info">Consultando fotos e custos desta frente no Drive...</p>
+                        )}
+
+                        {erroOpcoesTransferencia && (
+                          <p className="frente-transferencia-erro" role="alert">{erroOpcoesTransferencia}</p>
+                        )}
+
+                        {!carregandoOpcoesTransferencia && !erroOpcoesTransferencia && frente.drive_pasta_id && (
+                          <div className="frente-transferencia-opcoes">
+
+                            <div className="frente-transferencia-bloco">
+                              <h4>📷 Fotos — por período (medição)</h4>
+                              {periodosTransferencia.length === 0 ? (
+                                <p className="frente-transferencia-vazio">Nenhuma medição com fotos encontrada nesta frente.</p>
+                              ) : (
+                                <ul className="frente-transferencia-lista">
+                                  {periodosTransferencia.map((medicao) => {
+                                    const chave = String(medicao.numero);
+                                    return (
+                                      <li key={chave}>
+                                        <label>
+                                          <input
+                                            type="checkbox"
+                                            checked={periodosFotosSelecionados.has(chave)}
+                                            onChange={() => alternarNoConjunto(setPeriodosFotosSelecionados, chave)}
+                                            disabled={transferindo}
+                                          />
+                                          {medicao.nome}
+                                        </label>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+                            </div>
+
+                            <div className="frente-transferencia-bloco">
+                              <h4>💰 Custos — por período (medição)</h4>
+                              {periodosCustoDisponiveis.length === 0 ? (
+                                <p className="frente-transferencia-vazio">Nenhum custo lançado nesta frente.</p>
+                              ) : (
+                                <ul className="frente-transferencia-lista">
+                                  {periodosCustoDisponiveis.map((periodo) => (
+                                    <li key={periodo.chave}>
+                                      <label>
+                                        <input
+                                          type="checkbox"
+                                          checked={periodosCustosSelecionados.has(periodo.chave)}
+                                          onChange={() => alternarNoConjunto(setPeriodosCustosSelecionados, periodo.chave)}
+                                          disabled={transferindo}
+                                        />
+                                        {periodo.titulo} — {formatarMoeda(periodo.subtotal)}
+                                      </label>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+
+                            {categoriasTransferenciaDisponiveis.length > 0 && (
+                              <div className="frente-transferencia-bloco">
+                                <h4>💰 Custos — por categoria (de qualquer período)</h4>
+                                <ul className="frente-transferencia-lista">
+                                  {categoriasTransferenciaDisponiveis.map((item) => (
+                                    <li key={item.categoria}>
+                                      <label>
+                                        <input
+                                          type="checkbox"
+                                          checked={categoriasCustosSelecionadas.has(item.categoria)}
+                                          onChange={() => alternarNoConjunto(setCategoriasCustosSelecionadas, item.categoria)}
+                                          disabled={transferindo}
+                                        />
+                                        {item.categoria} — {formatarMoeda(item.subtotal)}
+                                      </label>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
+                            {lancamentosTransferencia.length > 0 && (
+                              <p className="frente-transferencia-resumo">
+                                Custos selecionados: {formatarMoeda(totalCustoSelecionado)} de {formatarMoeda(totalCustoFrenteOrigem)}
+                                {" "}({lancamentosParaTransferir.length} de {lancamentosTransferencia.length} lançamento(s))
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {progressoTransferencia && (
+                          <p className="frente-transferencia-info">{progressoTransferencia}</p>
+                        )}
+
+                        <div className="frente-transferencia-acoes">
+                          <button
+                            type="button"
+                            className="frente-transferencia-confirmar"
+                            onClick={() => confirmarTransferenciaParcial(frente)}
+                            disabled={transferindo || carregandoOpcoesTransferencia || !novoContratoId}
+                          >
+                            {transferindo ? "Transferindo..." : "Criar frente no novo contrato"}
+                          </button>
                         </div>
 
                       </div>

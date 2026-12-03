@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { sincronizarEstruturaDrive } from "../../services/estruturaDrive";
+import {
+  sincronizarEstruturaDrive,
+  marcarSincronizadoAgora,
+} from "../../services/estruturaDrive";
 
 export default function ImportarContratosDrive({ onConcluido }) {
   const [sincronizando, setSincronizando] = useState(false);
@@ -9,6 +12,11 @@ export default function ImportarContratosDrive({ onConcluido }) {
 
     try {
       const { totais, avisos } = await sincronizarEstruturaDrive();
+
+      // Reinicia a janela de 5 minutos da sincronização automática, já que
+      // acabamos de sincronizar manualmente agora mesmo (evita rodar de novo
+      // sozinha logo em seguida ao abrir Contratos/uma frente).
+      marcarSincronizadoAgora();
 
       await onConcluido?.();
 

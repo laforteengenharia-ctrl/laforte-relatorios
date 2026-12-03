@@ -1,4 +1,4 @@
-const VERSAO_CUSTOS_IMPORTADOR = "custos-itens-2026-11-25-r12";
+const VERSAO_CUSTOS_IMPORTADOR = "custos-itens-2026-12-01-r13";
 const VERSAO_WORD_SYNC = "word-sync-2026-11-19-r6";
 
 // IDs fixos das pastas raiz de Contratos no Google Drive (usadas pela
@@ -94,6 +94,9 @@ function doGet(e) {
 
     if (acao === "listar_custos" || acao === "sincronizar_custos" || acao === "reimportar_custos") {
       return responderCustosDrive(e.parameter, acao === "sincronizar_custos", acao === "reimportar_custos");
+    }
+    if (acao === "listar_custos_empresa") {
+      return responderCustosEmpresa();
     }
     if (acao === "importar_contratos") {
       const pastaContratosId = e && e.parameter ? e.parameter.pasta_contratos_id : null;
@@ -725,6 +728,820 @@ function encontrarSubpasta(pasta, nomeEsperado) {
   return null;
 }
 
+// Acha a pasta "Medição NN" (com ou sem zero à esquerda) dentro de uma pasta
+// Fotos — mesma lógica de normalização de número usada em listar_medicoes e
+// na consulta de uma medição específica (ver mais acima neste arquivo).
+function encontrarPastaMedicaoPorNumero(pastaFotos, numeroMedicao) {
+  const pastas = pastaFotos.getFolders();
+  const numeroNormalizado = String(numeroMedicao).trim().replace(/^0+/, "") || "0";
+  while (pastas.hasNext()) {
+    const pasta = pastas.next();
+    const nome = pasta.getName().trim();
+    const correspondencia = nome.match(/^Medição\s+0*(\d+)/i);
+    if (!correspondencia) continue;
+    const numeroDaPasta = correspondencia[1].replace(/^0+/, "") || "0";
+    if (numeroDaPasta === numeroNormalizado) return pasta;
+  }
+  return null;
+}
+
+// Move a pasta de UMA medição (fotos/vídeos) de dentro da pasta Fotos de uma
+// frente para dentro da pasta Fotos de outra frente — usado na transferência
+// PARCIAL de frente entre contratos (ver Frentes.jsx), quando o usuário
+// escolhe levar só algumas medições/categorias para o contrato novo, em vez
+// da frente inteira. Se já existir uma pasta da mesma medição no destino
+// (por exemplo, de uma transferência parcial anterior), os arquivos são
+// movidos para dentro dela em vez de criar uma pasta "Medição NN" duplicada.
+function moverMedicaoEntreFrentes(drivePastaFotosOrigemId, numeroMedicao, drivePastaFotosDestinoId) {
+  if (!drivePastaFotosOrigemId || !numeroMedicao || !drivePastaFotosDestinoId) {
+    throw new Error("Informe a pasta de origem, o número da medição e a pasta de destino.");
+  }
+
+  const pastaFotosOrigem = DriveApp.getFolderById(drivePastaFotosOrigemId);
+  const pastaFotosDestino = DriveApp.getFolderById(drivePastaFotosDestinoId);
+
+  const pastaMedicaoOrigem = encontrarPastaMedicaoPorNumero(pastaFotosOrigem, numeroMedicao);
+  if (!pastaMedicaoOrigem) {
+    throw new Error("A pasta da Medição " + numeroMedicao + " não foi encontrada na frente de origem.");
+  }
+
+  const pastaMedicaoDestinoExistente = encontrarPastaMedicaoPorNumero(pastaFotosDestino, numeroMedicao);
+
+  if (pastaMedicaoDestinoExistente) {
+    const arquivos = pastaMedicaoOrigem.getFiles();
+    while (arquivos.hasNext()) {
+      const arquivo = arquivos.next();
+      pastaMedicaoDestinoExistente.addFile(arquivo);
+      pastaMedicaoOrigem.removeFile(arquivo);
+    }
+    pastaFotosOrigem.removeFolder(pastaMedicaoOrigem);
+    return resposta({ ok: true, drive_pasta_medicao_id: pastaMedicaoDestinoExistente.getId() });
+  }
+
+  moverPastaParaNovoPai(pastaMedicaoOrigem, pastaFotosDestino);
+  return resposta({ ok: true, drive_pasta_medicao_id: pastaMedicaoOrigem.getId() });
+}
+
+// =========================================================
+// CUSTOS DA EMPRESA (despesas gerais, não ligadas a nenhum contrato/frente)
+// =========================================================
+// Vivem numa única planilha, numa pasta própria "Custos da Empresa" ao lado
+// das pastas "Contratos Ativos"/"Contratos Inativos" no Drive (mesmo pai).
+// Bem mais simples que os custos de frente: não existe planilha "original"
+// do usuário para importar nem exportação em Excel — é só uma lista de
+// lançamentos administrativos (aluguel do escritório, contador, veículos
+// etc.) que o próprio app cria e mantém.
+
+const VERSAO_CUSTO_EMPRESA = "custo-empresa-2026-12-01-r3";
+const NOME_PASTA_CUSTOS_EMPRESA = "Custos da Empresa";
+const NOME_PLANILHA_CUSTOS_EMPRESA = "Custos da Empresa";
+const NOME_PASTA_COMPROVANTES_EMPRESA = "Comprovantes";
+const CATEGORIAS_CUSTO_EMPRESA = [
+  "Escritório/Administrativo",
+  "Contabilidade/Jurídico",
+  "Veículos/Transporte",
+  "Folha administrativa",
+  "Impostos e taxas",
+  "Sistemas/Software",
+  "Marketing",
+  "Equipamentos",
+  "Outros",
+];
+// Formato atual da aba "Lançamentos" — colunas novas (7 a 14) adicionadas em
+// 27/11/2026 para suportar fornecedor/NF, vencimento/pagamento, recorrência e
+// anexo de comprovante. garantirColunasCustosEmpresa() completa o cabeçalho
+// de planilhas antigas (6 colunas) sem mexer nas linhas de dados já existentes.
+//
+// Desde a revisão r2 (27/11/2026), "Valor" é o VALOR TOTAL da conta (ex.: o
+// valor da nota fiscal), e "Data Pagamento" deixou de ser a fonte da verdade
+// sobre pagamento — pagamentos parciais passaram a viver na aba separada
+// "Pagamentos Contas a Pagar" (uma linha por pagamento, somadas por conta).
+// O campo "Data Pagamento" é mantido só por compatibilidade: lançamentos
+// antigos que já tinham essa data preenchida (e nenhum pagamento na aba nova)
+// são tratados como pagos integralmente nessa data — ver lerLancamentosCustosEmpresa.
+const COLUNAS_CUSTO_EMPRESA = [
+  "ID", "Descrição", "Categoria", "Valor", "Data", "Observação",
+  "Fornecedor", "Número NF", "Data Vencimento", "Data Pagamento",
+  "Recorrente", "Frequência Recorrência", "Recorrência Origem ID", "Anexo URL",
+];
+
+// "Contas a Receber" — aba separada na mesma planilha "Custos da Empresa",
+// criada em 27/11/2026. Pode ou não estar ligada a um contrato (contrato_numero
+// vazio = conta avulsa, sem vínculo com nenhum contrato do sistema).
+const CATEGORIAS_CONTA_RECEBER = [
+  "Faturamento de contrato",
+  "Reembolso",
+  "Venda de material/equipamento",
+  "Outras receitas",
+];
+const COLUNAS_CONTA_RECEBER = [
+  "ID", "Descrição", "Categoria", "Contrato Número", "Contrato Nome", "Cliente",
+  "Valor Total", "Data", "Data Vencimento", "Observação", "Anexo URL",
+];
+
+// "Entrada Mensal" — aba separada na mesma planilha, criada em 01/12/2026.
+// É só um CONTROLE: registra que uma NF-e chegou para a empresa no mês,
+// mesmo que o(s) boleto(s) dela só vençam em 30/60/90 dias e ainda não
+// sejam um lançamento de "Contas a Pagar". Não tem valor pago, vencimento
+// único nem histórico de pagamentos — "parcelas" é texto livre (ex.: "3x
+// 30/60/90 dias") só para anotação, exatamente como o usuário descreveu:
+// "é a aba apenas de controle".
+const COLUNAS_ENTRADA_MENSAL = [
+  "ID", "Descrição", "Fornecedor", "Número NF", "Valor", "Data Emissão",
+  "Parcelas/Vencimentos", "Observação", "Anexo URL",
+];
+
+function localizarOuCriarPastaCustosEmpresa() {
+  const raiz = DriveApp.getFolderById(PASTA_CONTRATOS_ATIVOS_ID).getParents().next();
+  const existentes = raiz.getFoldersByName(NOME_PASTA_CUSTOS_EMPRESA);
+  if (existentes.hasNext()) return existentes.next();
+  return raiz.createFolder(NOME_PASTA_CUSTOS_EMPRESA);
+}
+
+function localizarOuCriarPastaComprovantesEmpresa() {
+  const pastaCustos = localizarOuCriarPastaCustosEmpresa();
+  const existentes = pastaCustos.getFoldersByName(NOME_PASTA_COMPROVANTES_EMPRESA);
+  if (existentes.hasNext()) return existentes.next();
+  return pastaCustos.createFolder(NOME_PASTA_COMPROVANTES_EMPRESA);
+}
+
+function garantirColunasCustosEmpresa(aba) {
+  const totalColunasAtual = Math.max(aba.getLastColumn(), 1);
+  const cabecalhoAtual = aba.getRange(1, 1, 1, totalColunasAtual).getValues()[0]
+    .map(function(valor) { return String(valor || "").trim(); });
+  const jaAtualizado = cabecalhoAtual.length >= COLUNAS_CUSTO_EMPRESA.length
+    && COLUNAS_CUSTO_EMPRESA.every(function(nome, indice) { return cabecalhoAtual[indice] === nome; });
+  if (jaAtualizado) return;
+  aba.getRange(1, 1, 1, COLUNAS_CUSTO_EMPRESA.length).setValues([COLUNAS_CUSTO_EMPRESA]);
+  aba.getRange(1, 1, 1, COLUNAS_CUSTO_EMPRESA.length).setFontWeight("bold");
+  aba.setFrozenRows(1);
+}
+
+// Teto mensal por categoria — aba "Orçamentos" na mesma planilha, criada sob
+// demanda já pré-preenchida com todas as categorias (valor 0 = sem teto
+// definido).
+function obterAbaOrcamentosEmpresa(planilha) {
+  let aba = planilha.getSheetByName("Orçamentos");
+  if (aba) return aba;
+  aba = planilha.insertSheet("Orçamentos");
+  aba.getRange(1, 1, 1, 2).setValues([["Categoria", "Valor Mensal"]]);
+  aba.getRange(1, 1, 1, 2).setFontWeight("bold");
+  aba.setFrozenRows(1);
+  aba.getRange(2, 1, CATEGORIAS_CUSTO_EMPRESA.length, 2).setValues(
+    CATEGORIAS_CUSTO_EMPRESA.map(function(categoria) { return [categoria, 0]; })
+  );
+  aba.autoResizeColumns(1, 2);
+  return aba;
+}
+
+// Faturamento mensal informado manualmente — só para calcular o indicador
+// "despesas gerais ÷ faturamento" na tela; aba "Faturamento" na mesma planilha.
+function obterAbaFaturamentoEmpresa(planilha) {
+  let aba = planilha.getSheetByName("Faturamento");
+  if (aba) return aba;
+  aba = planilha.insertSheet("Faturamento");
+  aba.getRange(1, 1, 1, 2).setValues([["Mês", "Valor"]]);
+  aba.getRange(1, 1, 1, 2).setFontWeight("bold");
+  aba.setFrozenRows(1);
+  aba.autoResizeColumns(1, 2);
+  return aba;
+}
+
+// Histórico de pagamentos parciais de uma "Conta a Pagar" — uma linha por
+// pagamento (data + valor), somadas depois por conta_id para obter o valor
+// pago total e o saldo devedor. Mesma ideia usada em "Pagamentos Contas a
+// Receber" (aba simétrica, para recebimentos).
+function obterAbaPagamentosPagar(planilha) {
+  let aba = planilha.getSheetByName("Pagamentos Contas a Pagar");
+  if (aba) return aba;
+  aba = planilha.insertSheet("Pagamentos Contas a Pagar");
+  aba.getRange(1, 1, 1, 5).setValues([["ID Pagamento", "Conta ID", "Data", "Valor", "Observação"]]);
+  aba.getRange(1, 1, 1, 5).setFontWeight("bold");
+  aba.setFrozenRows(1);
+  return aba;
+}
+
+function obterAbaPagamentosReceber(planilha) {
+  let aba = planilha.getSheetByName("Pagamentos Contas a Receber");
+  if (aba) return aba;
+  aba = planilha.insertSheet("Pagamentos Contas a Receber");
+  aba.getRange(1, 1, 1, 5).setValues([["ID Pagamento", "Conta ID", "Data", "Valor", "Observação"]]);
+  aba.getRange(1, 1, 1, 5).setFontWeight("bold");
+  aba.setFrozenRows(1);
+  return aba;
+}
+
+function lerPagamentosDaAba(aba) {
+  if (aba.getLastRow() < 2) return [];
+  const dados = aba.getRange(2, 1, aba.getLastRow() - 1, 5).getValues();
+  return dados
+    .filter(function(linha) { return linha[0] && linha[1]; })
+    .map(function(linha) {
+      return {
+        id: String(linha[0]),
+        conta_id: String(linha[1]),
+        data: normalizarDataPlanilha(linha[2]),
+        valor: numeroCelula(linha[3]),
+        observacao: String(linha[4] || ""),
+      };
+    });
+}
+
+function agruparPagamentosPorConta(pagamentos) {
+  const mapa = new Map();
+  pagamentos.forEach(function(pagamento) {
+    const lista = mapa.get(pagamento.conta_id) || [];
+    lista.push(pagamento);
+    mapa.set(pagamento.conta_id, lista);
+  });
+  mapa.forEach(function(lista) {
+    lista.sort(function(a, b) { return String(a.data).localeCompare(String(b.data)); });
+  });
+  return mapa;
+}
+
+function removerPagamentosDaConta(aba, contaId) {
+  if (aba.getLastRow() < 2) return;
+  const dados = aba.getRange(2, 1, aba.getLastRow() - 1, 2).getValues();
+  for (let i = dados.length - 1; i >= 0; i -= 1) {
+    if (String(dados[i][1]) === String(contaId)) aba.deleteRow(i + 2);
+  }
+}
+
+// "Contas a Receber" — pode estar ligada a um contrato (contrato_numero
+// preenchido) ou ser avulsa (sem vínculo). Mesmo mecanismo de pagamentos
+// parciais das Contas a Pagar, só que para recebimentos.
+function obterAbaContasReceber(planilha) {
+  let aba = planilha.getSheetByName("Contas a Receber");
+  if (aba) return aba;
+  aba = planilha.insertSheet("Contas a Receber");
+  aba.getRange(1, 1, 1, COLUNAS_CONTA_RECEBER.length).setValues([COLUNAS_CONTA_RECEBER]);
+  aba.getRange(1, 1, 1, COLUNAS_CONTA_RECEBER.length).setFontWeight("bold");
+  aba.setFrozenRows(1);
+  return aba;
+}
+
+// "Entrada Mensal" — aba de controle (01/12/2026), sem pagamento/vencimento
+// associado. Ver comentário junto de COLUNAS_ENTRADA_MENSAL mais acima.
+function obterAbaEntradaMensal(planilha) {
+  let aba = planilha.getSheetByName("Entrada Mensal");
+  if (aba) return aba;
+  aba = planilha.insertSheet("Entrada Mensal");
+  aba.getRange(1, 1, 1, COLUNAS_ENTRADA_MENSAL.length).setValues([COLUNAS_ENTRADA_MENSAL]);
+  aba.getRange(1, 1, 1, COLUNAS_ENTRADA_MENSAL.length).setFontWeight("bold");
+  aba.setFrozenRows(1);
+  return aba;
+}
+
+function localizarOuCriarPlanilhaCustosEmpresa() {
+  const pasta = localizarOuCriarPastaCustosEmpresa();
+  const arquivos = pasta.getFilesByName(NOME_PLANILHA_CUSTOS_EMPRESA);
+  while (arquivos.hasNext()) {
+    const arquivo = arquivos.next();
+    if (arquivo.getMimeType() === MimeType.GOOGLE_SHEETS) {
+      const planilhaExistente = SpreadsheetApp.openById(arquivo.getId());
+      garantirColunasCustosEmpresa(planilhaExistente.getSheets()[0]);
+      return planilhaExistente;
+    }
+  }
+  const planilha = SpreadsheetApp.create(NOME_PLANILHA_CUSTOS_EMPRESA);
+  DriveApp.getFileById(planilha.getId()).moveTo(pasta);
+  const aba = planilha.getSheets()[0];
+  aba.setName("Lançamentos");
+  garantirColunasCustosEmpresa(aba);
+  aba.autoResizeColumns(1, COLUNAS_CUSTO_EMPRESA.length);
+  return planilha;
+}
+
+function dataDeHojeNoServidor() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+}
+
+// Status de uma conta (a pagar ou a receber) a partir do valor total, do
+// valor já pago/recebido (soma do histórico de pagamentos) e do vencimento.
+function statusDaConta(valorTotal, valorPago, dataVencimento) {
+  const saldo = Math.round((Number(valorTotal) - Number(valorPago)) * 100) / 100;
+  if (saldo <= 0.005) return "pago";
+  if (Number(valorPago) > 0.005) return "parcial";
+  if (dataVencimento && dataVencimento < dataDeHojeNoServidor()) return "atrasado";
+  return "pendente";
+}
+
+function lerLancamentosCustosEmpresa(planilha) {
+  const aba = planilha.getSheets()[0];
+  const pagamentosPorConta = agruparPagamentosPorConta(lerPagamentosDaAba(obterAbaPagamentosPagar(planilha)));
+  if (aba.getLastRow() < 2) return [];
+  const dados = aba.getRange(2, 1, aba.getLastRow() - 1, COLUNAS_CUSTO_EMPRESA.length).getValues();
+  return dados
+    .filter(function(linha) { return linha[0]; })
+    .map(function(linha) {
+      const id = String(linha[0]);
+      const valorTotal = numeroCelula(linha[3]);
+      const dataLancamento = normalizarDataPlanilha(linha[4]);
+      const dataVencimento = normalizarDataPlanilha(linha[8]) || dataLancamento;
+      const dataPagamentoLegado = normalizarDataPlanilha(linha[9]);
+      let pagamentos = pagamentosPorConta.get(id) || [];
+      if (!pagamentos.length && dataPagamentoLegado) {
+        // Compatibilidade: lançamentos marcados como pagos antes de existir o
+        // histórico de pagamentos parciais (revisão r2) viram um pagamento
+        // integral único, sintetizado aqui — nada é escrito na planilha.
+        pagamentos = [{
+          id: "legado-" + id,
+          conta_id: id,
+          data: dataPagamentoLegado,
+          valor: valorTotal,
+          observacao: "Pagamento integral (registrado antes do histórico de pagamentos)",
+        }];
+      }
+      const valorPago = Math.round(pagamentos.reduce(function(soma, p) { return soma + p.valor; }, 0) * 100) / 100;
+      return {
+        id: id,
+        descricao: String(linha[1] || ""),
+        categoria: String(linha[2] || "Outros"),
+        valor: valorTotal,
+        valor_total: valorTotal,
+        data: dataLancamento,
+        observacao: String(linha[5] || ""),
+        fornecedor: String(linha[6] || ""),
+        numero_nf: String(linha[7] || ""),
+        data_vencimento: dataVencimento,
+        recorrente: String(linha[10] || "").trim().toUpperCase() === "SIM",
+        frequencia_recorrencia: String(linha[11] || ""),
+        recorrencia_origem_id: String(linha[12] || ""),
+        anexo_url: String(linha[13] || ""),
+        valor_pago: valorPago,
+        saldo: Math.round((valorTotal - valorPago) * 100) / 100,
+        status_pagamento: statusDaConta(valorTotal, valorPago, dataVencimento),
+        pagamentos: pagamentos.map(function(p) { return { id: p.id, data: p.data, valor: p.valor, observacao: p.observacao }; }),
+      };
+    })
+    .sort(function(a, b) { return String(b.data).localeCompare(String(a.data)); });
+}
+
+function lerContasReceber(planilha) {
+  const aba = obterAbaContasReceber(planilha);
+  const pagamentosPorConta = agruparPagamentosPorConta(lerPagamentosDaAba(obterAbaPagamentosReceber(planilha)));
+  if (aba.getLastRow() < 2) return [];
+  const dados = aba.getRange(2, 1, aba.getLastRow() - 1, COLUNAS_CONTA_RECEBER.length).getValues();
+  return dados
+    .filter(function(linha) { return linha[0]; })
+    .map(function(linha) {
+      const id = String(linha[0]);
+      const valorTotal = numeroCelula(linha[6]);
+      const dataConta = normalizarDataPlanilha(linha[7]);
+      const dataVencimento = normalizarDataPlanilha(linha[8]) || dataConta;
+      const pagamentos = pagamentosPorConta.get(id) || [];
+      const valorRecebido = Math.round(pagamentos.reduce(function(soma, p) { return soma + p.valor; }, 0) * 100) / 100;
+      return {
+        id: id,
+        descricao: String(linha[1] || ""),
+        categoria: String(linha[2] || "Outras receitas"),
+        contrato_numero: String(linha[3] || ""),
+        contrato_nome: String(linha[4] || ""),
+        cliente: String(linha[5] || ""),
+        valor: valorTotal,
+        valor_total: valorTotal,
+        data: dataConta,
+        data_vencimento: dataVencimento,
+        observacao: String(linha[9] || ""),
+        anexo_url: String(linha[10] || ""),
+        valor_recebido: valorRecebido,
+        saldo: Math.round((valorTotal - valorRecebido) * 100) / 100,
+        status_pagamento: statusDaConta(valorTotal, valorRecebido, dataVencimento),
+        pagamentos: pagamentos.map(function(p) { return { id: p.id, data: p.data, valor: p.valor, observacao: p.observacao }; }),
+      };
+    })
+    .sort(function(a, b) { return String(b.data).localeCompare(String(a.data)); });
+}
+
+// "Entrada Mensal" é só leitura simples (sem pagamentos/status) — devolve o
+// que está na aba, mais recente primeiro.
+function lerEntradasMensais(planilha) {
+  const aba = obterAbaEntradaMensal(planilha);
+  if (aba.getLastRow() < 2) return [];
+  const dados = aba.getRange(2, 1, aba.getLastRow() - 1, COLUNAS_ENTRADA_MENSAL.length).getValues();
+  return dados
+    .filter(function(linha) { return linha[0]; })
+    .map(function(linha) {
+      return {
+        id: String(linha[0]),
+        descricao: String(linha[1] || ""),
+        fornecedor: String(linha[2] || ""),
+        numero_nf: String(linha[3] || ""),
+        valor: numeroCelula(linha[4]),
+        data: normalizarDataPlanilha(linha[5]),
+        parcelas: String(linha[6] || ""),
+        observacao: String(linha[7] || ""),
+        anexo_url: String(linha[8] || ""),
+      };
+    })
+    .sort(function(a, b) { return String(b.data).localeCompare(String(a.data)); });
+}
+
+function lerOrcamentosEmpresa(planilha) {
+  const aba = obterAbaOrcamentosEmpresa(planilha);
+  if (aba.getLastRow() < 2) return {};
+  const dados = aba.getRange(2, 1, aba.getLastRow() - 1, 2).getValues();
+  const mapa = {};
+  dados.forEach(function(linha) {
+    const categoria = String(linha[0] || "").trim();
+    if (categoria) mapa[categoria] = numeroCelula(linha[1]);
+  });
+  return mapa;
+}
+
+function lerFaturamentoEmpresa(planilha) {
+  const aba = obterAbaFaturamentoEmpresa(planilha);
+  if (aba.getLastRow() < 2) return {};
+  const dados = aba.getRange(2, 1, aba.getLastRow() - 1, 2).getValues();
+  const mapa = {};
+  dados.forEach(function(linha) {
+    const mes = String(linha[0] || "").trim();
+    if (mes) mapa[mes] = numeroCelula(linha[1]);
+  });
+  return mapa;
+}
+
+function obterLockCustosEmpresa() {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(30000);
+  } catch (erroLock) {
+    throw new Error("O sistema está processando outra atualização dos custos da empresa no momento. Aguarde alguns segundos e tente novamente.");
+  }
+  return lock;
+}
+
+function responderCustosEmpresa() {
+  const planilha = localizarOuCriarPlanilhaCustosEmpresa();
+  return resposta({
+    ok: true,
+    lancamentos: lerLancamentosCustosEmpresa(planilha),
+    contas_receber: lerContasReceber(planilha),
+    entradas_mensais: lerEntradasMensais(planilha),
+    orcamentos: lerOrcamentosEmpresa(planilha),
+    faturamento: lerFaturamentoEmpresa(planilha),
+    planilha_url: planilha.getUrl(),
+    versao_custo_empresa: VERSAO_CUSTO_EMPRESA,
+  });
+}
+
+// Salva o comprovante (PDF/XML/imagem, recebido em base64) na subpasta
+// "Comprovantes" e devolve a URL do arquivo no Drive — usado tanto ao criar
+// quanto ao editar um lançamento.
+function salvarAnexoCustoEmpresa(idLancamento, nomeArquivo, conteudoBase64, mimeTipo) {
+  const pastaComprovantes = localizarOuCriarPastaComprovantesEmpresa();
+  const blob = Utilities.newBlob(
+    Utilities.base64Decode(conteudoBase64),
+    mimeTipo || "application/octet-stream",
+    String(idLancamento) + " - " + String(nomeArquivo || "comprovante")
+  );
+  const arquivo = pastaComprovantes.createFile(blob);
+  return arquivo.getUrl();
+}
+
+function processarAcaoCustoEmpresa(body) {
+  const lock = obterLockCustosEmpresa();
+  try {
+    const planilha = localizarOuCriarPlanilhaCustosEmpresa();
+    const aba = planilha.getSheets()[0];
+
+    if (body.acao === "salvar_custo_empresa") {
+      const item = body.lancamento || {};
+      if (!item.id || !item.descricao || !item.data || !(Number(item.valor) > 0)) {
+        throw new Error("Os dados do lançamento estão incompletos ou inválidos.");
+      }
+      const ids = aba.getLastRow() >= 2 ? aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat() : [];
+      if (!ids.includes(String(item.id))) {
+        let anexoUrl = String(item.anexo_url || "");
+        if (item.anexo_base64 && item.anexo_nome_arquivo) {
+          anexoUrl = salvarAnexoCustoEmpresa(item.id, item.anexo_nome_arquivo, item.anexo_base64, item.anexo_mime_tipo);
+        }
+        aba.appendRow([
+          String(item.id),
+          String(item.descricao),
+          String(CATEGORIAS_CUSTO_EMPRESA.includes(item.categoria) ? item.categoria : "Outros"),
+          Number(item.valor),
+          String(item.data),
+          String(item.observacao || ""),
+          String(item.fornecedor || ""),
+          String(item.numero_nf || ""),
+          String(item.data_vencimento || item.data || ""),
+          String(item.data_pagamento || ""),
+          item.recorrente ? "SIM" : "NÃO",
+          String(item.frequencia_recorrencia || ""),
+          String(item.recorrencia_origem_id || ""),
+          anexoUrl,
+        ]);
+      }
+    } else if (body.acao === "atualizar_custo_empresa") {
+      const idAlvo = String(body.lancamento_id || "");
+      const alteracoes = body.alteracoes || {};
+      if (!idAlvo) throw new Error("Informe o lançamento que deseja atualizar.");
+      if (aba.getLastRow() < 2) throw new Error("Lançamento não encontrado.");
+      const ids = aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat();
+      const indiceLinha = ids.indexOf(idAlvo);
+      if (indiceLinha === -1) throw new Error("Lançamento não encontrado.");
+      const linha = indiceLinha + 2;
+
+      if (alteracoes.anexo_base64 && alteracoes.anexo_nome_arquivo) {
+        const anexoUrl = salvarAnexoCustoEmpresa(idAlvo, alteracoes.anexo_nome_arquivo, alteracoes.anexo_base64, alteracoes.anexo_mime_tipo);
+        aba.getRange(linha, 14).setValue(anexoUrl);
+      }
+      const mapaColunas = {
+        descricao: 2, categoria: 3, valor: 4, data: 5, observacao: 6,
+        fornecedor: 7, numero_nf: 8, data_vencimento: 9, data_pagamento: 10,
+        frequencia_recorrencia: 12,
+      };
+      Object.keys(mapaColunas).forEach(function(campo) {
+        if (Object.prototype.hasOwnProperty.call(alteracoes, campo)) {
+          aba.getRange(linha, mapaColunas[campo]).setValue(alteracoes[campo]);
+        }
+      });
+      if (Object.prototype.hasOwnProperty.call(alteracoes, "recorrente")) {
+        aba.getRange(linha, 11).setValue(alteracoes.recorrente ? "SIM" : "NÃO");
+      }
+    } else {
+      const idRemover = String(body.lancamento_id || "");
+      if (!idRemover) throw new Error("Informe o lançamento que deseja remover.");
+      if (aba.getLastRow() >= 2) {
+        const ids = aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat();
+        for (let i = ids.length - 1; i >= 0; i -= 1) {
+          if (ids[i] === idRemover) aba.deleteRow(i + 2);
+        }
+      }
+      removerPagamentosDaConta(obterAbaPagamentosPagar(planilha), idRemover);
+    }
+    SpreadsheetApp.flush();
+    return resposta({
+      ok: true,
+      lancamentos: lerLancamentosCustosEmpresa(planilha),
+      contas_receber: lerContasReceber(planilha),
+      entradas_mensais: lerEntradasMensais(planilha),
+      orcamentos: lerOrcamentosEmpresa(planilha),
+      faturamento: lerFaturamentoEmpresa(planilha),
+      planilha_url: planilha.getUrl(),
+      versao_custo_empresa: VERSAO_CUSTO_EMPRESA,
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Registra ou remove um pagamento parcial de uma Conta a Pagar. Nunca mexe na
+// linha da conta em si — valor pago/saldo/status são sempre recalculados a
+// partir da soma dos pagamentos (ver lerLancamentosCustosEmpresa).
+function processarPagamentoContaPagar(body) {
+  const lock = obterLockCustosEmpresa();
+  try {
+    const planilha = localizarOuCriarPlanilhaCustosEmpresa();
+    const abaPagamentos = obterAbaPagamentosPagar(planilha);
+    if (body.acao === "registrar_pagamento_conta_pagar") {
+      const pagamento = body.pagamento || {};
+      const contaId = String(body.conta_id || "").trim();
+      if (!contaId || !pagamento.id || !pagamento.data || !(Number(pagamento.valor) > 0)) {
+        throw new Error("Informe a conta, a data e um valor válido para o pagamento.");
+      }
+      abaPagamentos.appendRow([
+        String(pagamento.id), contaId, String(pagamento.data),
+        Number(pagamento.valor), String(pagamento.observacao || ""),
+      ]);
+    } else {
+      const idPagamentoRemover = String(body.pagamento_id || "");
+      if (!idPagamentoRemover) throw new Error("Informe o pagamento que deseja remover.");
+      const ids = abaPagamentos.getLastRow() >= 2
+        ? abaPagamentos.getRange(2, 1, abaPagamentos.getLastRow() - 1, 1).getDisplayValues().flat() : [];
+      for (let i = ids.length - 1; i >= 0; i -= 1) {
+        if (ids[i] === idPagamentoRemover) abaPagamentos.deleteRow(i + 2);
+      }
+    }
+    SpreadsheetApp.flush();
+    return resposta({
+      ok: true,
+      lancamentos: lerLancamentosCustosEmpresa(planilha),
+      contas_receber: lerContasReceber(planilha),
+      entradas_mensais: lerEntradasMensais(planilha),
+      orcamentos: lerOrcamentosEmpresa(planilha),
+      faturamento: lerFaturamentoEmpresa(planilha),
+      versao_custo_empresa: VERSAO_CUSTO_EMPRESA,
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// CRUD de "Contas a Receber" — pode ou não estar ligada a um contrato
+// (contrato_numero vazio = avulsa). Mesmo padrão de salvar/atualizar/excluir
+// já usado em processarAcaoCustoEmpresa.
+function processarAcaoContaReceber(body) {
+  const lock = obterLockCustosEmpresa();
+  try {
+    const planilha = localizarOuCriarPlanilhaCustosEmpresa();
+    const aba = obterAbaContasReceber(planilha);
+
+    if (body.acao === "salvar_conta_receber") {
+      const item = body.conta || {};
+      if (!item.id || !item.descricao || !item.data || !(Number(item.valor) > 0)) {
+        throw new Error("Os dados da conta a receber estão incompletos ou inválidos.");
+      }
+      const ids = aba.getLastRow() >= 2 ? aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat() : [];
+      if (!ids.includes(String(item.id))) {
+        aba.appendRow([
+          String(item.id),
+          String(item.descricao),
+          String(CATEGORIAS_CONTA_RECEBER.includes(item.categoria) ? item.categoria : "Outras receitas"),
+          String(item.contrato_numero || ""),
+          String(item.contrato_nome || ""),
+          String(item.cliente || ""),
+          Number(item.valor),
+          String(item.data),
+          String(item.data_vencimento || item.data || ""),
+          String(item.observacao || ""),
+          String(item.anexo_url || ""),
+        ]);
+      }
+    } else if (body.acao === "atualizar_conta_receber") {
+      const idAlvo = String(body.conta_id || "");
+      const alteracoes = body.alteracoes || {};
+      if (!idAlvo) throw new Error("Informe a conta a receber que deseja atualizar.");
+      if (aba.getLastRow() < 2) throw new Error("Conta a receber não encontrada.");
+      const ids = aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat();
+      const indiceLinha = ids.indexOf(idAlvo);
+      if (indiceLinha === -1) throw new Error("Conta a receber não encontrada.");
+      const linha = indiceLinha + 2;
+      const mapaColunas = {
+        descricao: 2, categoria: 3, contrato_numero: 4, contrato_nome: 5, cliente: 6,
+        valor: 7, data: 8, data_vencimento: 9, observacao: 10, anexo_url: 11,
+      };
+      Object.keys(mapaColunas).forEach(function(campo) {
+        if (Object.prototype.hasOwnProperty.call(alteracoes, campo)) {
+          aba.getRange(linha, mapaColunas[campo]).setValue(alteracoes[campo]);
+        }
+      });
+    } else {
+      const idRemover = String(body.conta_id || "");
+      if (!idRemover) throw new Error("Informe a conta a receber que deseja remover.");
+      if (aba.getLastRow() >= 2) {
+        const ids = aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat();
+        for (let i = ids.length - 1; i >= 0; i -= 1) {
+          if (ids[i] === idRemover) aba.deleteRow(i + 2);
+        }
+      }
+      removerPagamentosDaConta(obterAbaPagamentosReceber(planilha), idRemover);
+    }
+    SpreadsheetApp.flush();
+    return resposta({
+      ok: true,
+      lancamentos: lerLancamentosCustosEmpresa(planilha),
+      contas_receber: lerContasReceber(planilha),
+      entradas_mensais: lerEntradasMensais(planilha),
+      orcamentos: lerOrcamentosEmpresa(planilha),
+      faturamento: lerFaturamentoEmpresa(planilha),
+      versao_custo_empresa: VERSAO_CUSTO_EMPRESA,
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Registra ou remove um recebimento parcial de uma Conta a Receber — simétrico
+// a processarPagamentoContaPagar.
+function processarPagamentoContaReceber(body) {
+  const lock = obterLockCustosEmpresa();
+  try {
+    const planilha = localizarOuCriarPlanilhaCustosEmpresa();
+    const abaPagamentos = obterAbaPagamentosReceber(planilha);
+    if (body.acao === "registrar_pagamento_conta_receber") {
+      const pagamento = body.pagamento || {};
+      const contaId = String(body.conta_id || "").trim();
+      if (!contaId || !pagamento.id || !pagamento.data || !(Number(pagamento.valor) > 0)) {
+        throw new Error("Informe a conta, a data e um valor válido para o recebimento.");
+      }
+      abaPagamentos.appendRow([
+        String(pagamento.id), contaId, String(pagamento.data),
+        Number(pagamento.valor), String(pagamento.observacao || ""),
+      ]);
+    } else {
+      const idPagamentoRemover = String(body.pagamento_id || "");
+      if (!idPagamentoRemover) throw new Error("Informe o recebimento que deseja remover.");
+      const ids = abaPagamentos.getLastRow() >= 2
+        ? abaPagamentos.getRange(2, 1, abaPagamentos.getLastRow() - 1, 1).getDisplayValues().flat() : [];
+      for (let i = ids.length - 1; i >= 0; i -= 1) {
+        if (ids[i] === idPagamentoRemover) abaPagamentos.deleteRow(i + 2);
+      }
+    }
+    SpreadsheetApp.flush();
+    return resposta({
+      ok: true,
+      lancamentos: lerLancamentosCustosEmpresa(planilha),
+      contas_receber: lerContasReceber(planilha),
+      entradas_mensais: lerEntradasMensais(planilha),
+      orcamentos: lerOrcamentosEmpresa(planilha),
+      faturamento: lerFaturamentoEmpresa(planilha),
+      versao_custo_empresa: VERSAO_CUSTO_EMPRESA,
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// CRUD de "Entrada Mensal" — só salvar/excluir (sem atualizar/pagamento, já
+// que é uma aba de puro controle). Mesmo padrão de lock e bundle completo de
+// resposta das demais ações de Custo Empresa.
+function processarAcaoEntradaMensal(body) {
+  const lock = obterLockCustosEmpresa();
+  try {
+    const planilha = localizarOuCriarPlanilhaCustosEmpresa();
+    const aba = obterAbaEntradaMensal(planilha);
+
+    if (body.acao === "salvar_entrada_mensal") {
+      const item = body.entrada || {};
+      if (!item.id || !item.descricao || !item.data || !(Number(item.valor) > 0)) {
+        throw new Error("Os dados da entrada mensal estão incompletos ou inválidos.");
+      }
+      const ids = aba.getLastRow() >= 2 ? aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat() : [];
+      if (!ids.includes(String(item.id))) {
+        aba.appendRow([
+          String(item.id),
+          String(item.descricao),
+          String(item.fornecedor || ""),
+          String(item.numero_nf || ""),
+          Number(item.valor),
+          String(item.data),
+          String(item.parcelas || ""),
+          String(item.observacao || ""),
+          String(item.anexo_url || ""),
+        ]);
+      }
+    } else {
+      const idRemover = String(body.entrada_id || "");
+      if (!idRemover) throw new Error("Informe a entrada que deseja remover.");
+      if (aba.getLastRow() >= 2) {
+        const ids = aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat();
+        for (let i = ids.length - 1; i >= 0; i -= 1) {
+          if (ids[i] === idRemover) aba.deleteRow(i + 2);
+        }
+      }
+    }
+    SpreadsheetApp.flush();
+    return resposta({
+      ok: true,
+      lancamentos: lerLancamentosCustosEmpresa(planilha),
+      contas_receber: lerContasReceber(planilha),
+      entradas_mensais: lerEntradasMensais(planilha),
+      orcamentos: lerOrcamentosEmpresa(planilha),
+      faturamento: lerFaturamentoEmpresa(planilha),
+      versao_custo_empresa: VERSAO_CUSTO_EMPRESA,
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function processarOrcamentoEmpresa(body) {
+  const lock = obterLockCustosEmpresa();
+  try {
+    const planilha = localizarOuCriarPlanilhaCustosEmpresa();
+    const aba = obterAbaOrcamentosEmpresa(planilha);
+    const categoria = String(body.categoria || "").trim();
+    if (!categoria) throw new Error("Informe a categoria do orçamento.");
+    const valorMensal = Number(body.valor_mensal) || 0;
+    const categorias = aba.getLastRow() >= 2 ? aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat() : [];
+    const indice = categorias.indexOf(categoria);
+    if (indice === -1) {
+      aba.appendRow([categoria, valorMensal]);
+    } else {
+      aba.getRange(indice + 2, 2).setValue(valorMensal);
+    }
+    SpreadsheetApp.flush();
+    return resposta({ ok: true, orcamentos: lerOrcamentosEmpresa(planilha) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function processarFaturamentoEmpresa(body) {
+  const lock = obterLockCustosEmpresa();
+  try {
+    const planilha = localizarOuCriarPlanilhaCustosEmpresa();
+    const aba = obterAbaFaturamentoEmpresa(planilha);
+    const mes = String(body.mes || "").trim();
+    if (!/^\d{4}-\d{2}$/.test(mes)) throw new Error("Informe o mês no formato AAAA-MM.");
+    const valor = Number(body.valor) || 0;
+    const meses = aba.getLastRow() >= 2 ? aba.getRange(2, 1, aba.getLastRow() - 1, 1).getDisplayValues().flat() : [];
+    const indice = meses.indexOf(mes);
+    if (indice === -1) {
+      aba.appendRow([mes, valor]);
+    } else {
+      aba.getRange(indice + 2, 2).setValue(valor);
+    }
+    SpreadsheetApp.flush();
+    return resposta({ ok: true, faturamento: lerFaturamentoEmpresa(planilha) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // =========================================================
 // RECEBER E SINCRONIZAR O WORD DO RELATÓRIO
 // =========================================================
@@ -741,6 +1558,27 @@ function doPost(e) {
     if (body.acao === "salvar_custo" || body.acao === "excluir_custo" || body.acao === "ajustar_quantidade_custo") {
       return processarAcaoCusto(body);
     }
+    if (body.acao === "salvar_custo_empresa" || body.acao === "atualizar_custo_empresa" || body.acao === "excluir_custo_empresa") {
+      return processarAcaoCustoEmpresa(body);
+    }
+    if (body.acao === "registrar_pagamento_conta_pagar" || body.acao === "excluir_pagamento_conta_pagar") {
+      return processarPagamentoContaPagar(body);
+    }
+    if (body.acao === "salvar_conta_receber" || body.acao === "atualizar_conta_receber" || body.acao === "excluir_conta_receber") {
+      return processarAcaoContaReceber(body);
+    }
+    if (body.acao === "registrar_pagamento_conta_receber" || body.acao === "excluir_pagamento_conta_receber") {
+      return processarPagamentoContaReceber(body);
+    }
+    if (body.acao === "salvar_entrada_mensal" || body.acao === "excluir_entrada_mensal") {
+      return processarAcaoEntradaMensal(body);
+    }
+    if (body.acao === "salvar_orcamento_custo_empresa") {
+      return processarOrcamentoEmpresa(body);
+    }
+    if (body.acao === "salvar_faturamento_empresa") {
+      return processarFaturamentoEmpresa(body);
+    }
     if (body.acao === "criar_pasta_contrato") {
       return criarPastaContrato(String(body.numero || "").trim(), String(body.nome || "").trim());
     }
@@ -755,6 +1593,13 @@ function doPost(e) {
         String(body.drive_pasta_id || "").trim(),
         Boolean(body.em_andamento),
         body.drive_pasta_contrato_destino_id ? String(body.drive_pasta_contrato_destino_id).trim() : null
+      );
+    }
+    if (body.acao === "mover_medicao_frente") {
+      return moverMedicaoEntreFrentes(
+        String(body.drive_pasta_fotos_origem_id || "").trim(),
+        String(body.numero_medicao || "").trim(),
+        String(body.drive_pasta_fotos_destino_id || "").trim()
       );
     }
     // Envio do Word em pedaços pequenos (19/11): confirmado pelo histórico
@@ -1585,9 +2430,8 @@ function acharPeriodoMedicao(dados) {
 
 function categoriaDaDescricao(descricao) {
   const chave = normalizarTexto(descricao);
-  if (chave === "concreto") return "Concreto";
   if (chave === "tercerizados" || chave === "terceirizados") return "Terceirizados";
-  const categorias = ["Alvenaria", "Pintura", "Serviços Gerais", "Hidráulica", "Impermeabilização", "Madeira", "Esquadrias", "Serralheria", "Móveis", "Elétrica", "Ferramentas", "Segurança/EPI", "Combustível", "Alimentação", "Mão de obra", "Aluguel", "Impostos", "Terceirizados", "Outros"];
+  const categorias = ["Alvenaria", "Concreto", "Ferro", "Aço", "Pintura", "Serviços Gerais", "Hidráulica", "Impermeabilização", "Madeira", "Esquadrias", "Serralheria", "Móveis", "Elétrica", "Ferramentas", "Segurança/EPI", "Combustível", "Alimentação", "Mão de obra", "Aluguel", "Impostos", "Terceirizados", "Outros"];
   for (let i = 0; i < categorias.length; i += 1) {
     if (normalizarTexto(categorias[i]) === chave) return categorias[i];
   }

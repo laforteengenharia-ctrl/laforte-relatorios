@@ -10,7 +10,7 @@ import { supabase } from "../../services/supabase";
 import {
   criarPastaContratoNoDrive,
   moverPastaContratoNoDrive,
-  sincronizarEstruturaDrive,
+  sincronizarEstruturaDriveAutomatico,
 } from "../../services/estruturaDrive";
 
 export default function Contratos({ abrirContrato }) {
@@ -141,8 +141,11 @@ export default function Contratos({ abrirContrato }) {
 
     async function sincronizarEmSegundoPlano() {
       try {
-        const { totais, avisos } = await sincronizarEstruturaDrive();
-        if (!ativo) return;
+        const resultadoSincronizacao = await sincronizarEstruturaDriveAutomatico();
+        // null = pulou a sincronização porque já rodou há pouco tempo nesta
+        // aba (ver estruturaDrive.js) — não mexe no aviso nem recarrega nada.
+        if (!ativo || !resultadoSincronizacao) return;
+        const { totais, avisos } = resultadoSincronizacao;
 
         const mudou =
           totais.contratosNovos ||

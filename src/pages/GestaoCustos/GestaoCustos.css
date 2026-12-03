@@ -1,0 +1,226 @@
+.gestao-custos { width: 100%; max-width: 1120px; margin: 0 auto; padding: 24px 30px 48px; color: #000; font-family: "Segoe UI", Arial, sans-serif; }
+.gestao-custos-cabecalho { margin-bottom: 18px; text-align: center; }
+.gestao-custos-identificacao h1 { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0; color: #000; font-family: inherit; font-size: clamp(28px, 3.6vw, 36px); font-weight: 650; line-height: 1.25; }
+.gestao-custos-abas { display: inline-flex; gap: 5px; margin: 0 auto 22px; padding: 4px; background: #f1f4f7; border: 1px solid #e0e6ec; border-radius: 9px; }
+.gestao-custos-abas button { min-height: 40px; padding: 8px 18px; color: #000; background: transparent; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 650; }
+.gestao-custos-abas button.ativo { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+
+.gestao-custos-aviso-linha { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+.gestao-custos-aviso-tempo { flex: 1 1 320px; margin: 0; color: #52514e; font-size: 13px; }
+.gestao-custos-atualizar { min-height: 42px; padding: 9px 16px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 650; white-space: nowrap; }
+.gestao-custos-atualizar:hover:not(:disabled) { background: #f8fafc; border-color: #9eacb9; }
+.gestao-custos-atualizar:disabled { opacity: .65; cursor: wait; }
+
+.gestao-custos-erro-geral { padding: 14px 16px; color: #9f2424; background: #fdf1f1; border: 1px solid #f0cccc; border-radius: 8px; font-size: 14px; }
+.gestao-custos-aviso-erro { margin-bottom: 18px; padding: 11px 13px; color: #7a4b00; background: #fff6e8; border: 1px solid #f0ddb0; border-radius: 8px; font-size: 13px; line-height: 1.5; }
+
+.gestao-custos-resumo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
+.gestao-custos-resumo-unica { grid-template-columns: minmax(0, 1fr); margin-bottom: 14px; }
+.gestao-custos-lista-total { margin-bottom: 22px; }
+.gestao-custos-resumo-card { display: flex; flex-direction: column; gap: 4px; padding: 18px 22px; color: #000; background: #fff; border: 1px solid #d8e0e8; border-radius: 12px; box-shadow: 0 4px 14px rgba(22, 36, 52, .04); }
+.gestao-custos-resumo-rotulo { color: #000; font-size: 13px; font-weight: 600; }
+.gestao-custos-resumo-card strong { color: #000; font-size: 26px; font-weight: 700; }
+.gestao-custos-resumo-detalhe { color: #52514e; font-size: 12px; }
+
+.gestao-custos-vazio { display: flex; min-height: 140px; align-items: center; justify-content: center; color: #000; background: #f8fafc; border: 1px dashed #cbd5df; border-radius: 10px; text-align: center; font-size: 14px; }
+.gestao-custos-cartao { margin-bottom: 20px; padding: 22px; color: #000; background: #fff; border: 1px solid #d8e0e8; border-radius: 12px; box-shadow: 0 4px 14px rgba(22, 36, 52, .04); }
+.gestao-custos-grafico-titulo { margin: 0 0 14px; color: #000; font-size: 15px; font-weight: 650; text-align: center; }
+.gestao-custos-info { margin: 0 0 14px; padding: 11px 13px; color: #000; background: #f5f7f9; border: 1px solid #e0e6ec; border-radius: 8px; font-size: 13px; }
+
+.gestao-custos-pizza { display: flex; align-items: center; justify-content: center; gap: 28px; flex-wrap: wrap; margin-bottom: 22px; }
+.gestao-custos-pizza-svg { width: 190px; height: 190px; flex: 0 0 auto; }
+.gestao-custos-pizza-rotulo { font-size: 11px; font-weight: 700; }
+.gestao-custos-pizza-legenda { display: grid; flex: 0 1 auto; justify-content: center; align-content: start; gap: 7px 22px; margin: 0; padding: 0; list-style: none; }
+.gestao-custos-pizza-legenda li { display: grid; grid-template-columns: 12px minmax(90px, 1fr) auto; align-items: center; column-gap: 8px; padding: 4px 10px; border-radius: 6px; font-size: 13px; }
+.gestao-custos-pizza-legenda li.em-foco { background: #eef2f5; }
+.gestao-custos-pizza-marcador { width: 12px; height: 12px; border-radius: 3px; }
+.gestao-custos-pizza-legenda-titulo { overflow: hidden; color: #000; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.gestao-custos-pizza-legenda-valores { color: #52514e; font-size: 12px; white-space: nowrap; text-align: right; }
+
+.gestao-custos-secao-titulo { margin: 22px 0 12px; color: #000; font-size: 15px; font-weight: 650; }
+.gestao-custos-secao-titulo:first-of-type { margin-top: 26px; }
+
+.gestao-custos-secao { margin: 22px 0 0; border: 1px solid #e5e9ee; border-radius: 10px; overflow: hidden; }
+.gestao-custos-secao + .gestao-custos-secao { margin-top: 16px; }
+.gestao-custos-secao-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #f5f7f9; }
+.gestao-custos-secao-alternar { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0; color: #000; background: none; border: 0; cursor: pointer; font: inherit; text-align: left; }
+.gestao-custos-secao-alternar h3 { margin: 0; color: #000; font-size: 14px; font-weight: 650; }
+.gestao-custos-seta { display: inline-block; flex: 0 0 auto; color: #000; font-size: 13px; transition: transform .15s ease; }
+.gestao-custos-seta.recolhida { transform: rotate(-90deg); }
+.gestao-custos-secao-subtotal { flex: 0 0 auto; color: #000; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.gestao-custos-secao .gestao-custos-lista { padding: 12px 14px; margin: 0; }
+
+.gestao-custos-lista { display: flex; flex-direction: column; gap: 10px; margin: 0 0 8px; padding: 0; list-style: none; }
+.gestao-custos-linha { display: flex; flex-direction: column; gap: 0; padding: 0; border: 1px solid #e5e9ee; border-radius: 9px; overflow: hidden; }
+.gestao-custos-linha.expandida { border-color: #cbd5df; }
+.gestao-custos-linha-principal { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; }
+.gestao-custos-linha-expandir { flex: 0 0 auto; width: 30px; height: 30px; color: #000; background: #f5f7f9; border: 1px solid #d8e0e8; border-radius: 7px; cursor: pointer; font-size: 13px; line-height: 1; }
+.gestao-custos-linha-expandir:hover:not(:disabled) { background: #eef2f5; }
+.gestao-custos-linha-expandir:disabled { opacity: .4; cursor: default; }
+.gestao-custos-linha-info { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; min-width: 0; }
+.gestao-custos-linha-titulo-bloco { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.gestao-custos-linha-nome { overflow: hidden; color: #000; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.gestao-custos-linha-periodo { overflow: hidden; color: #52514e; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.gestao-custos-badge { flex: 0 0 auto; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; }
+.gestao-custos-badge-ativo { color: #0a5c6b; background: #e3f3f6; }
+.gestao-custos-badge-encerrado { color: #5a5a5a; background: #efefef; }
+.gestao-custos-linha-valor { display: flex; align-items: baseline; gap: 10px; flex: 0 0 auto; }
+.gestao-custos-linha-valor strong { color: #000; font-size: 16px; }
+.gestao-custos-linha-status { color: #52514e; font-size: 13px; font-style: italic; }
+.gestao-custos-linha-erro { max-width: 240px; overflow: hidden; color: #9f2424; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.gestao-custos-linha-acao { flex: 0 0 auto; min-height: 36px; padding: 7px 12px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.gestao-custos-linha-acao:hover { background: #f5f7f9; }
+
+.gestao-custos-linha-financeiro { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 2px 14px 12px 58px; background: #fff; border-top: 1px solid #eef1f4; }
+.gestao-custos-linha-financeiro-item { display: flex; align-items: baseline; gap: 6px; font-size: 12px; white-space: nowrap; }
+.gestao-custos-linha-financeiro-rotulo { color: #52514e; font-weight: 600; }
+.gestao-custos-linha-financeiro-item strong { color: #000; font-size: 13px; }
+.gestao-custos-financeiro-negativo { color: #9f2424 !important; }
+
+.gestao-custos-linha-detalhe { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 4px 16px 16px; background: #f8fafc; border-top: 1px solid #e5e9ee; }
+.gestao-custos-linha-detalhe-coluna h4 { margin: 12px 0 8px; color: #000; font-size: 13px; font-weight: 650; }
+.gestao-custos-linha-detalhe-coluna ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gestao-custos-linha-detalhe-coluna li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 10px; background: #fff; border: 1px solid #e5e9ee; border-radius: 7px; font-size: 13px; }
+.gestao-custos-linha-detalhe-coluna li span { overflow: hidden; color: #000; text-overflow: ellipsis; white-space: nowrap; }
+.gestao-custos-linha-detalhe-coluna li strong { flex: 0 0 auto; color: #000; }
+.gestao-custos-linha-detalhe-vazio { margin: 0; color: #52514e; font-size: 13px; }
+
+.gestao-custos-form-cabecalho { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+.gestao-custos-form-cabecalho .gestao-custos-form-titulo { margin: 0; }
+.gestao-custos-xml-botao { display: inline-flex; align-items: center; min-height: 40px; padding: 9px 14px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.gestao-custos-xml-botao:hover { background: #f5f7f9; }
+
+.gestao-custos-revisao-fundo { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(20, 28, 36, .55); }
+.gestao-custos-revisao { width: 100%; max-width: 920px; max-height: 88vh; overflow-y: auto; padding: 24px; color: #000; background: #fff; border-radius: 14px; box-shadow: 0 18px 50px rgba(0, 0, 0, .25); }
+.gestao-custos-revisao h2 { margin: 0 0 10px; color: #000; font-size: 20px; font-weight: 650; }
+.gestao-custos-revisao-resumo { margin: 0 0 16px; color: #52514e; font-size: 13px; line-height: 1.5; }
+.gestao-custos-revisao-total { margin: 14px 0 0; color: #000; font-size: 14px; }
+.gestao-custos-revisao-acoes { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+
+.gestao-custos-form-titulo { margin: 0 0 18px; color: #000; font-size: 21px; font-weight: 650; }
+.gestao-custos-formulario { display: grid; grid-template-columns: repeat(4, minmax(130px, 1fr)); align-items: end; gap: 14px; }
+.gestao-custos-campo { display: flex; min-width: 0; flex-direction: column; gap: 7px; color: #000; font-size: 14px; font-weight: 600; }
+.gestao-custos-campo-descricao { grid-column: span 2; }
+.gestao-custos-campo input, .gestao-custos-campo select { width: 100%; height: 44px; padding: 0 12px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; font: inherit; font-size: 14px; }
+.gestao-custos-campo input:focus, .gestao-custos-campo select:focus { border-color: #697887; outline: 3px solid rgba(70, 89, 108, .12); }
+.gestao-custos-valor-campo { display: flex; height: 44px; align-items: center; overflow: hidden; border: 1px solid #cbd5df; border-radius: 8px; }
+.gestao-custos-valor-campo span { padding-left: 12px; color: #000; font-size: 14px; }
+.gestao-custos-valor-campo input { height: 42px; border: 0; outline: 0; box-shadow: none; }
+.gestao-custos-adicionar { min-height: 44px; padding: 10px 16px; color: #fff; background: #176b76; border: 1px solid #176b76; border-radius: 8px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 650; white-space: nowrap; }
+.gestao-custos-adicionar:hover:not(:disabled) { background: #135963; }
+.gestao-custos-adicionar:disabled { opacity: .65; cursor: wait; }
+.gestao-custos-erro { margin: 12px 0 0; color: #9f2424; font-size: 14px; }
+
+/* ------------------------------------------------------------
+   CUSTO EMPRESA — vencimento/pagamento, recorrência, orçado x
+   realizado, evolução mensal e indicador de faturamento
+------------------------------------------------------------ */
+
+.gestao-custos-resumo-empresa { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.gestao-custos-aviso-recorrencia { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; padding: 12px 16px; color: #7a4b00; background: #fff6e8; border: 1px solid #f0ddb0; border-radius: 10px; font-size: 13px; font-weight: 600; }
+
+.gestao-custos-campo-checkbox { flex-direction: row; align-items: center; gap: 8px; height: 44px; }
+.gestao-custos-campo-checkbox input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 auto; }
+
+.gestao-custos-anexo-botao { align-self: end; justify-content: center; text-align: center; }
+
+.gestao-custos-aviso-nf { margin: 12px 0 0; padding: 10px 12px; color: #7a4b00; background: #fff6e8; border: 1px solid #f0ddb0; border-radius: 8px; font-size: 13px; }
+
+.gestao-custos-tabela-empresa { min-width: 1080px; }
+.gestao-custos-badge-recorrente { margin-left: 6px; color: #176b76; font-size: 13px; cursor: default; }
+.gestao-custos-descricao-obs { color: #52514e; font-size: 12px; font-weight: 400; }
+
+.gestao-custos-status { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; }
+.gestao-custos-status-pago { color: #0a6b3a; background: #e4f5ea; }
+.gestao-custos-status-pendente { color: #6a5300; background: #fff3d6; }
+.gestao-custos-status-atrasado { color: #9f2424; background: #fdecec; }
+
+.gestao-custos-acoes-multiplas { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+
+.gestao-custos-edicao { max-width: 760px; }
+.gestao-custos-formulario-edicao { grid-template-columns: repeat(3, minmax(130px, 1fr)); margin-bottom: 16px; }
+
+.gestao-custos-orcamento-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.gestao-custos-orcamento-linha { display: flex; flex-direction: column; gap: 8px; padding: 14px; background: #f8fafc; border: 1px solid #e5e9ee; border-radius: 10px; }
+.gestao-custos-orcamento-cabecalho { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.gestao-custos-orcamento-categoria { color: #000; font-size: 13px; font-weight: 650; }
+.gestao-custos-orcamento-valores { color: #52514e; font-size: 12px; white-space: nowrap; }
+.gestao-custos-orcamento-barra-fundo { height: 8px; overflow: hidden; background: #e5e9ee; border-radius: 999px; }
+.gestao-custos-orcamento-barra { height: 100%; background: #176b76; border-radius: 999px; transition: width .2s ease; }
+.gestao-custos-orcamento-barra.estourou { background: #c0392b; }
+.gestao-custos-orcamento-campo { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; color: #000; font-size: 12px; font-weight: 600; }
+.gestao-custos-orcamento-campo .gestao-custos-valor-campo { height: 38px; }
+.gestao-custos-orcamento-campo .gestao-custos-valor-campo input { height: 36px; }
+
+.gestao-custos-evolucao { display: flex; justify-content: center; margin-bottom: 18px; overflow-x: auto; }
+.gestao-custos-evolucao-svg { width: 100%; max-width: 640px; height: 200px; }
+.gestao-custos-evolucao-eixo { stroke: #d8e0e8; stroke-width: 1; }
+.gestao-custos-evolucao-barra { fill: #2a78d6; transition: opacity .15s ease; }
+.gestao-custos-evolucao-barra.em-foco { fill: #1d5ba3; }
+.gestao-custos-evolucao-rotulo { fill: #52514e; font-size: 10px; }
+.gestao-custos-evolucao-valor { fill: #000; font-size: 11px; font-weight: 650; }
+
+.gestao-custos-faturamento { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 14px; padding-top: 16px; border-top: 1px solid #e5e9ee; }
+.gestao-custos-faturamento-indicador { flex: 1 1 260px; margin: 0; padding-bottom: 11px; color: #000; font-size: 13px; font-weight: 600; }
+
+.gestao-custos-tabela-wrap { overflow-x: auto; }
+.gestao-custos-tabela { width: 100%; min-width: 760px; border-collapse: collapse; color: #000; font-size: 14px; text-align: left; }
+.gestao-custos-tabela th, .gestao-custos-tabela td { padding: 13px 12px; border-bottom: 1px solid #e5e9ee; }
+.gestao-custos-tabela thead th { color: #000; background: #f8fafb; font-weight: 650; }
+.gestao-custos-tabela tbody td { color: #000; }
+.gestao-custos-valor { text-align: right; white-space: nowrap; }
+.gestao-custos-acao-celula { text-align: right; }
+.gestao-custos-remover { padding: 7px 10px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; }
+.gestao-custos-remover:hover:not(:disabled) { background: #f5f7f9; }
+.gestao-custos-remover:disabled { opacity: .65; cursor: wait; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+
+@media (max-width: 760px) {
+  .gestao-custos-resumo { grid-template-columns: 1fr; }
+}
+@media (max-width: 1020px) {
+  .gestao-custos-formulario { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gestao-custos-campo-descricao { grid-column: span 2; }
+}
+@media (max-width: 620px) {
+  .gestao-custos { padding: 18px 14px 30px; }
+  .gestao-custos-cartao { padding: 18px 14px; }
+  .gestao-custos-pizza { flex-direction: column; align-items: center; }
+  .gestao-custos-pizza-legenda { grid-template-columns: minmax(0, 260px) !important; grid-auto-flow: row !important; grid-template-rows: none !important; justify-content: center; width: 100%; }
+  .gestao-custos-linha-principal { flex-direction: column; align-items: stretch; }
+  .gestao-custos-linha-valor { justify-content: space-between; }
+  .gestao-custos-linha-acao { width: 100%; text-align: center; }
+  .gestao-custos-linha-financeiro { flex-direction: column; gap: 6px; padding-left: 14px; }
+  .gestao-custos-linha-detalhe { grid-template-columns: 1fr; }
+  .gestao-custos-form-cabecalho { flex-direction: column; align-items: stretch; }
+  .gestao-custos-xml-botao { justify-content: center; }
+  .gestao-custos-formulario { grid-template-columns: 1fr; }
+  .gestao-custos-campo-descricao { grid-column: auto; }
+  .gestao-custos-tabela { min-width: 620px; }
+  .gestao-custos-tabela-empresa { min-width: 860px; }
+  .gestao-custos-aviso-linha { flex-direction: column; align-items: stretch; }
+  .gestao-custos-atualizar { align-self: flex-start; }
+  .gestao-custos-resumo-empresa { grid-template-columns: 1fr; }
+  .gestao-custos-aviso-recorrencia { flex-direction: column; align-items: stretch; }
+  .gestao-custos-formulario-edicao { grid-template-columns: 1fr; }
+  .gestao-custos-faturamento { flex-direction: column; align-items: stretch; }
+  .gestao-custos-subabas { width: 100%; }
+  .gestao-custos-subaba { flex: 1 1 auto; }
+}
+
+/* Contas a Pagar / Contas a Receber — sub-abas dentro de "Custo empresa"
+   (27/11/2026), histórico de pagamentos parciais expansível e status
+   "parcial" (entre "pendente" e "pago"). */
+.gestao-custos-subabas { display: inline-flex; gap: 5px; margin: 0 0 18px; padding: 4px; background: #f1f4f7; border: 1px solid #e0e6ec; border-radius: 9px; }
+.gestao-custos-subaba { min-height: 38px; padding: 7px 16px; color: #000; background: transparent; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; }
+.gestao-custos-subaba.ativa { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+
+.gestao-custos-status-parcial { color: #0a5a8c; background: #e3f1fb; }
+
+.gestao-custos-expandir { min-width: 28px; min-height: 28px; padding: 0; color: #52514e; background: transparent; border: 1px solid #cbd5df; border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1; }
+.gestao-custos-linha-expandida td { padding: 10px 14px 14px; background: #f8fafb; border-top: 0; }
+
+.gestao-custos-historico-pagamentos { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gestao-custos-historico-pagamentos li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px; color: #000; background: #fff; border: 1px solid #e0e6ec; border-radius: 7px; font-size: 13px; }
+.gestao-custos-historico-pagamentos li button { flex-shrink: 0; }

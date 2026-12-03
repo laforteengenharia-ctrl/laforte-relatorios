@@ -6,10 +6,13 @@ import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
 import "./CustosFrente.css";
 // Precisa acompanhar VERSAO_CUSTOS_IMPORTADOR no Apps Script (.gs): é o que
 // confirma que a implantação em uso já tem a versão esperada.
-const VERSAO_CUSTOS_IMPORTADOR_ESPERADA = "custos-itens-2026-11-25-r12";
+const VERSAO_CUSTOS_IMPORTADOR_ESPERADA = "custos-itens-2026-12-01-r13";
 
 const CATEGORIAS_CUSTO = [
   "Alvenaria",
+  "Concreto",
+  "Ferro",
+  "Aço",
   "Pintura",
   "Serviços Gerais",
   "Hidráulica",
@@ -299,11 +302,14 @@ function gerarIdLocal() {
 const PALAVRAS_POR_CATEGORIA = [
   ["Elétrica", ["elétric", "eletric", " fio ", "fio,", "cabo", "disjuntor", "tomada", "interruptor", "lâmpada", "lampada", "eletroduto", "quadro de distribuição", "luminária", "luminaria", "fita isolante", "conduíte", "conduite"]],
   ["Hidráulica", ["hidráulic", "hidraulic", "cano", "tubo", "pvc", "registro", "torneira", "conexão", "conexao", "joelho", "válvula", "valvula", "caixa d'água", "caixa dagua", "sifão", "sifao"]],
-  ["Alvenaria", ["tijolo", "bloco", "cimento", "areia", "brita", "argamassa", "concreto", "laje", "rejunte", "cerâmic", "ceramic", "porcelanato", "assentamento"]],
+  ["Alvenaria", ["tijolo", "bloco", "argamassa", "rejunte", "cerâmic", "ceramic", "porcelanato", "assentamento"]],
+  ["Concreto", ["concreto", "concretagem", "concreteira", "cimento", "areia", "brita", "laje", "laje treliçada", "laje trelicada"]],
   ["Pintura", ["tinta", "verniz", "massa corrida", "lixa", "rolo de pintura", "pincel", "selador", "massa acrílica", "massa acrilica"]],
   ["Madeira", ["madeira", "compensado", "mdf", "viga", "sarrafo", "tábua", "tabua", "caibro", "ripão", "ripao"]],
   ["Esquadrias", ["esquadria", "porta", "janela", "batente", "marco", "vidro temperado", "esquadria de aluminio", "esquadria de alumínio", "esquadria de ferro", "portal"]],
   ["Serralheria", ["serralheria", "grade", "portão", "portao", "corrimão", "corrimao", "guarda-corpo", "guarda corpo", "solda", "perfil metálico", "perfil metalico", "estrutura metálica", "estrutura metalica"]],
+  ["Ferro", ["vergalhão", "vergalhao", "ferro", "barra de ferro", "arame recozido", "tela soldada", "estribo"]],
+  ["Aço", ["aço", "aco", "chapa de aço", "chapa de aco", "viga de aço", "viga de aco", "perfil de aço", "perfil de aco"]],
   ["Móveis", ["móveis", "moveis", "armário", "armario", "bancada", "balcão", "balcao", "gabinete", "mobiliário", "mobiliario"]],
   ["Impermeabilização", ["impermeabiliz", "manta asfáltica", "manta asfaltica", "poliuretano", "pu hidroativado", "hidroativado", "silicone", "vedação", "vedacao", "vedante", "primer", "asfáltic", "asfaltic"]],
   ["Ferramentas", ["ferramenta", "furadeira", "parafusadeira", "serra", "esmerilhadeira", "lixadeira", "martelete", "betoneira", "andaime", "locação de equipamento", "locacao de equipamento", "aluguel de equipamento"]],

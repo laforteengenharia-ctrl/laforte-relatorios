@@ -43,6 +43,9 @@ export default function Configuracoes() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
   const [mostrarInativos, setMostrarInativos] = useState(false);
+  // A lista de funcionários/empreiteiros sempre começa minimizada — só
+  // aparece quando o usuário clica para maximizar.
+  const [listaAberta, setListaAberta] = useState(false);
 
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState(null);
@@ -243,6 +246,18 @@ export default function Configuracoes() {
             <p>Clique em "+ Novo {rotulo}" para começar.</p>
           </div>
         ) : (
+          <>
+            <button
+              type="button"
+              className="configuracoes-lista-alternar"
+              onClick={() => setListaAberta((atual) => !atual)}
+              aria-expanded={listaAberta}
+            >
+              <span className={"configuracoes-seta" + (listaAberta ? "" : " recolhida")} aria-hidden="true">▾</span>
+              {listaAberta ? "Minimizar lista" : "Maximizar lista"} ({listaVisivel.length} {listaVisivel.length === 1 ? rotulo : rotulo + "s"})
+            </button>
+
+            {listaAberta && (
           <div className="configuracoes-tabela-wrap">
             <table className="configuracoes-tabela">
               <thead>
@@ -306,6 +321,8 @@ export default function Configuracoes() {
               </tbody>
             </table>
           </div>
+            )}
+          </>
         )}
       </div>
 
