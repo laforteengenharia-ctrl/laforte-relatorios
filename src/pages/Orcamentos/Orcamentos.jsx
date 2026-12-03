@@ -5,6 +5,7 @@ import { supabase } from "../../services/supabase";
 import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
+import Simulacoes from "./Simulacoes";
 
 // =====================================================
 // FORMATAÇÃO
@@ -198,7 +199,11 @@ const ETAPAS_SUGERIDAS = [
 // COMPONENTE
 // =====================================================
 
-export default function Orcamentos() {
+// Conteúdo da aba "Orçamentos" propriamente dita (lista + montagem de
+// orçamentos). Fica separado do componente exportado porque agora a página
+// tem uma segunda sub-aba, "Simulações" (03/12/2026) — ver o componente
+// `Orcamentos` no fim do arquivo, que alterna entre as duas.
+function OrcamentosConteudo() {
   // ------------------- LISTA DE ORÇAMENTOS SALVOS -------------------
   const [orcamentos, setOrcamentos] = useState([]);
   const [carregandoOrcamentos, setCarregandoOrcamentos] = useState(true);
@@ -1265,6 +1270,41 @@ export default function Orcamentos() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// ====================================================================
+// COMPONENTE PRINCIPAL — alterna entre "Orçamentos" e "Simulações"
+// ====================================================================
+
+export default function Orcamentos() {
+  const [abaPrincipal, setAbaPrincipal] = useState("orcamentos");
+
+  return (
+    <div className="orcamentos-pagina-raiz">
+      <div className="orcamentos-abas-principal" role="tablist" aria-label="Orçamentos">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={abaPrincipal === "orcamentos"}
+          className={abaPrincipal === "orcamentos" ? "ativo" : ""}
+          onClick={() => setAbaPrincipal("orcamentos")}
+        >
+          Orçamentos
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={abaPrincipal === "simulacoes"}
+          className={abaPrincipal === "simulacoes" ? "ativo" : ""}
+          onClick={() => setAbaPrincipal("simulacoes")}
+        >
+          Simulações
+        </button>
+      </div>
+
+      {abaPrincipal === "orcamentos" ? <OrcamentosConteudo /> : <Simulacoes />}
     </div>
   );
 }

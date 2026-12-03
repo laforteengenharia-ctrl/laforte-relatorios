@@ -1,3 +1,8 @@
+.orcamentos-pagina-raiz { width: 100%; }
+.orcamentos-abas-principal { display: flex; width: fit-content; gap: 5px; margin: 24px auto 0; padding: 4px; background: #f1f4f7; border: 1px solid #e0e6ec; border-radius: 9px; }
+.orcamentos-abas-principal button { min-height: 40px; padding: 8px 20px; color: #000; background: transparent; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 650; }
+.orcamentos-abas-principal button.ativo { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+
 .orcamentos-pagina { width: 100%; max-width: 1180px; margin: 0 auto; padding: 24px 30px 48px; color: #000; font-family: "Segoe UI", Arial, sans-serif; }
 .orcamentos-cabecalho { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
 .orcamentos-voltar { min-height: 42px; padding: 9px 16px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; cursor: pointer; font: inherit; font-size: 15px; font-weight: 600; }
@@ -131,3 +136,23 @@
   .orcamentos-linha { flex-wrap: wrap; }
   .orcamentos-catalogo-status { flex-direction: column; align-items: stretch; }
 }
+
+/* =====================================================
+   SIMULAÇÕES (sub-aba "Simulações" dentro de Orçamentos — 03/12/2026)
+   ===================================================== */
+
+.simulacoes-cabecalho-lista { flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+.simulacoes-cabecalho-lista p { margin: 0; color: #52514e; font-size: 14px; line-height: 1.5; }
+
+.simulacoes-campo-lucro { max-width: 320px; }
+
+.simulacoes-impostos-lista { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; padding: 0; list-style: none; }
+.simulacoes-impostos-lista li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.simulacoes-impostos-lista input[type="text"] { flex: 1 1 220px; min-height: 40px; padding: 8px 12px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; font: inherit; font-size: 14px; }
+.simulacoes-imposto-percentual { flex: 0 0 110px; }
+.simulacoes-imposto-percentual input { width: 100%; }
+
+.simulacoes-resultado { background: #f3faf9; border-color: #bfe0dc; }
+.simulacoes-resumo-lista li strong { color: #000; }
+.simulacoes-preco-final { margin: 16px 0 0; padding: 16px 18px; color: #0b3b36; background: #e4f5f2; border: 1px solid #bfe0dc; border-radius: 10px; font-size: 16px; text-align: center; }
+.simulacoes-preco-final strong { font-size: 26px; font-weight: 700; }
