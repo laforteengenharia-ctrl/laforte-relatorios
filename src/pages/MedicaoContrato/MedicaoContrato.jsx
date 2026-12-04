@@ -464,6 +464,12 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       const valorAcumuladoAtual = acumuladaAtual * valorUnitario;
       const valorAcumuladoAnterior = acumuladaAnterior * valorUnitario;
       const valorNestaMedicao = valorAcumuladoAtual - valorAcumuladoAnterior;
+      // Quantidade "Realização no Período" do boletim oficial da CASAN — a
+      // diferença de quantidade executada só NESTE período (não a
+      // acumulada). Par de valorNestaMedicao (que já é o custo desse
+      // período), usado na planilha exportada para bater exatamente com o
+      // modelo oficial ("Realização no Período": Quant. e Custo).
+      const quantidadeNestaMedicao = acumuladaAtual - acumuladaAnterior;
       const percentualAtual = qtdContratada > 0 ? acumuladaAtual / qtdContratada : 0;
 
       return {
@@ -474,6 +480,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         valorAcumuladoAtual,
         valorAcumuladoAnterior,
         valorNestaMedicao,
+        quantidadeNestaMedicao,
         percentualAtual,
         excedeContratado: acumuladaAtual > qtdContratada + 0.0001,
       };
@@ -935,6 +942,26 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     }));
   }
 
+  // Cabeçalho oficial do "Boletim de Medição" da CASAN — mesmo texto fixo
+  // das duas planilhas de referência enviadas pelo usuário ("Med01_-
+  // _Ilha_Norte_-_1529.xls" e "Planilha_Casan.xls"), preenchido com os
+  // dados que já existem no app (Cidade e Contrato vêm do cadastro do
+  // contrato; Início/Término, da medição selecionada; a Empreiteira é
+  // sempre a própria La Forte Engenharia). Campos que só existem no
+  // controle interno da CASAN (Prefixo, Razão, NDO, Análise, No
+  // Terceiros) não têm de onde vir no app — ficam em branco, como células
+  // vazias do próprio modelo oficial, em vez de inventados.
+  function obterCabecalhoBoletim() {
+    return {
+      cidade: contratoSelecionado?.cidade || "",
+      frenteObra: medicaoSelecionada?.nome || contratoSelecionado?.nome || "",
+      empreiteira: "LA FORTE ENGENHARIA",
+      contrato: String(contratoSelecionado?.numero || ""),
+      inicio: medicaoSelecionada?.data_inicio ? formatarData(medicaoSelecionada.data_inicio) : "",
+      termino: medicaoSelecionada?.data_fim ? formatarData(medicaoSelecionada.data_fim) : "",
+    };
+  }
+
   async function exportarMedicaoPdf() {
     if (!medicaoSelecionada || itensCalculados.length === 0) {
       alert("Nenhum item para exportar.");
@@ -955,7 +982,13 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
 
       const tituloMedicao = escapar(rotuloMedicao(medicaoSelecionada));
       const dataGeracao = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date());
+      const cabecalho = obterCabecalhoBoletim();
 
+      // Estrutura de 11 colunas do boletim oficial da CASAN, confirmada nas
+      // planilhas de referência enviadas pelo usuário: Previsto (Quant. e
+      // Custo), Realização no Período (Quant. e Custo) e Quantidade
+      // Acumulada (Anterior e Atual) + Custo Acumulado — não tem coluna de
+      // "% executado" (isso é só da tela de edição do app).
       const tabelasSecoes = gruposMedicao
         .map((grupo) => {
           const linhasItens = grupo.calculos
@@ -966,24 +999,28 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                 <td class="num">${escapar(calc.item.unidade || "—")}</td>
                 <td class="num">${escapar(formatarMoeda(calc.item.valor_unitario))}</td>
                 <td class="num">${escapar(formatarNumero(calc.item.quantidade_contratada, 4))}</td>
+                <td class="num">${escapar(formatarMoeda(calc.valorTotalItem))}</td>
+                <td class="num">${escapar(formatarNumero(calc.quantidadeNestaMedicao, 4))}</td>
+                <td class="num">${escapar(formatarMoeda(calc.valorNestaMedicao))}</td>
                 <td class="num">${escapar(formatarNumero(calc.acumuladaAnterior, 4))}</td>
                 <td class="num">${escapar(formatarNumero(calc.acumuladaAtual, 4))}</td>
-                <td class="num">${escapar(formatarPercentual(calc.percentualAtual))}</td>
                 <td class="num">${escapar(formatarMoeda(calc.valorAcumuladoAtual))}</td>
-                <td class="num">${escapar(formatarMoeda(calc.valorNestaMedicao))}</td>
               </tr>`
             )
             .join("");
           return `<table class="tabela-secao">
             <thead>
-              <tr class="cabecalho-secao"><th colspan="10">${escapar(grupo.nome)}</th></tr>
+              <tr class="cabecalho-secao"><th colspan="11">${escapar(grupo.nome)}</th></tr>
               <tr>
-                <th>Código</th><th>Serviços</th><th>Un.</th><th>Preço unit.</th><th>Qtd. contratada</th>
-                <th>Qtd. acum. anterior</th><th>Qtd. acum. atual</th><th>% exec.</th><th>Custo acumulado</th><th>Valor desta medição</th>
+                <th rowspan="2">Código</th><th rowspan="2">Serviços</th><th rowspan="2">Un.</th><th rowspan="2">Preço<br/>Unitário</th>
+                <th colspan="2">Previsto</th><th colspan="2">Realização no Período</th><th colspan="2">Quant. Acumulada</th><th rowspan="2">Custo<br/>Acumulado</th>
+              </tr>
+              <tr>
+                <th>Quant.</th><th>Custo</th><th>Quant.</th><th>Custo</th><th>Anterior</th><th>Atual</th>
               </tr>
             </thead>
             <tbody>${linhasItens}</tbody>
-            <tfoot><tr class="subtotal-secao"><td colspan="8">Subtotal — ${escapar(grupo.nome)}</td><td class="num">${escapar(formatarMoeda(grupo.subtotalAcumulado))}</td><td class="num">${escapar(formatarMoeda(grupo.subtotalMedicaoAtual))}</td></tr></tfoot>
+            <tfoot><tr class="subtotal-secao"><td colspan="10">Subtotal — ${escapar(grupo.nome)}</td><td class="num">${escapar(formatarMoeda(grupo.subtotalAcumulado))}</td></tr></tfoot>
           </table>`;
         })
         .join("");
@@ -1026,6 +1063,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         h1{font-size:15pt;margin:0 0 1mm;text-align:center}
         .subtitulo{font-size:9.5pt;color:#555;margin:0 0 2mm;text-align:center}
         .info-contrato{font-size:10pt;margin:0 0 6mm;text-align:center}
+        .tabela-cabecalho-boletim{border:0;margin:3mm 0}
+        .tabela-cabecalho-boletim td{border:0;font-size:9pt;padding:0.8mm 2mm}
         h2{font-size:12pt;margin:10mm 0 3mm}
         table{width:100%;border-collapse:collapse;font-size:8pt;margin-bottom:4mm}
         th,td{border:1px solid #c7d1da;padding:1.6mm 1.8mm;text-align:left}
@@ -1039,10 +1078,17 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         <div class="toolbar"><button type="button" onclick="window.print()">Imprimir / Salvar como PDF</button></div>
         <section class="pagina">
           <h1>BOLETIM DE MEDIÇÃO</h1>
-          <p class="subtitulo">La Forte Engenharia — Gerado em ${escapar(dataGeracao)}</p>
-          <p class="info-contrato">Contrato ${escapar(contratoSelecionado?.numero)} — ${escapar(contratoSelecionado?.nome)} — ${tituloMedicao} (${escapar(formatarPeriodo(medicaoSelecionada))})</p>
+          <p class="subtitulo">COMPANHIA CATARINENSE DE ÁGUAS E SANEAMENTO</p>
+          <p class="subtitulo">DIRETORIA DE EXPANSÃO / GERÊNCIA DE CONSTRUÇÃO / DIVISÃO DE PROGRAMAÇÃO E CONTROLE</p>
+          <table class="tabela-cabecalho-boletim">
+            <tbody>
+              <tr><td><strong>Cidade:</strong> ${escapar(cabecalho.cidade) || "—"}</td><td><strong>Frente/Obra:</strong> ${escapar(cabecalho.frenteObra) || "—"}</td><td><strong>Contrato:</strong> ${escapar(cabecalho.contrato) || "—"}</td></tr>
+              <tr><td><strong>Empreiteira:</strong> ${escapar(cabecalho.empreiteira)}</td><td><strong>Início:</strong> ${escapar(cabecalho.inicio) || "—"}</td><td><strong>Término:</strong> ${escapar(cabecalho.termino) || "—"}</td></tr>
+            </tbody>
+          </table>
+          <p class="info-contrato">${tituloMedicao} — gerado em ${escapar(dataGeracao)}</p>
           ${tabelasSecoes}
-          <table class="tabela-secao"><tfoot><tr class="subtotal-secao"><td style="width:80%">TOTAL GERAL</td><td class="num">${escapar(formatarMoeda(totalAcumuladoAtual))}</td><td class="num">${escapar(formatarMoeda(totalMedicaoAtual))}</td></tr></tfoot></table>
+          <table class="tabela-secao"><tfoot><tr class="subtotal-secao"><td colspan="10" style="width:80%">TOTAL GERAL (Custo Acumulado)</td><td class="num">${escapar(formatarMoeda(totalAcumuladoAtual))}</td></tr><tr class="subtotal-secao"><td colspan="10">Valor desta medição</td><td class="num">${escapar(formatarMoeda(totalMedicaoAtual))}</td></tr></tfoot></table>
           ${memorial.length > 0 ? `<h2>MEMORIAL DE CÁLCULO</h2>${tabelasMemorial}` : ""}
         </section>
       </body></html>`;
@@ -1067,21 +1113,33 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     setExportandoMedicao(true);
     try {
       const memorial = await buscarMemorialParaExportar(medicaoSelecionada.id);
+      const cabecalho = obterCabecalhoBoletim();
 
+      // Mesma estrutura de 11 colunas do boletim oficial da CASAN (ver
+      // exportarMedicaoPdf) — Previsto, Realização no Período e Quantidade
+      // Acumulada como três pares de colunas distintos, sem "% executado".
       const linhas = [
-        ["Contrato " + (contratoSelecionado?.numero || ""), contratoSelecionado?.nome || "", rotuloMedicao(medicaoSelecionada)],
+        ["BOLETIM DE MEDIÇÃO"],
+        ["COMPANHIA CATARINENSE DE ÁGUAS E SANEAMENTO"],
+        ["DIRETORIA DE EXPANSÃO / GERÊNCIA DE CONSTRUÇÃO / DIVISÃO DE PROGRAMAÇÃO E CONTROLE"],
+        [],
+        ["Cidade:", cabecalho.cidade, "", "Frente/Obra:", cabecalho.frenteObra, "", "Contrato:", cabecalho.contrato],
+        ["Empreiteira:", cabecalho.empreiteira, "", "Início:", cabecalho.inicio, "", "Término:", cabecalho.termino],
+        [],
+        [rotuloMedicao(medicaoSelecionada)],
         [],
         [
           "Código",
           "Serviços",
           "Unidade",
-          "Preço unitário",
-          "Qtd. contratada",
-          "Qtd. acumulada anterior",
-          "Qtd. acumulada atual",
-          "% executado",
-          "Custo acumulado",
-          "Valor desta medição",
+          "Preço Unitário",
+          "Previsto Quant.",
+          "Previsto Custo",
+          "Realização no Período Quant.",
+          "Realização no Período Custo",
+          "Quant. Acumulada Anterior",
+          "Quant. Acumulada Atual",
+          "Custo Acumulado",
         ],
       ];
 
@@ -1094,18 +1152,20 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
             calc.item.unidade || "",
             paraCsvNumero(calc.item.valor_unitario),
             paraCsvNumero(calc.item.quantidade_contratada, 4),
+            paraCsvNumero(calc.valorTotalItem),
+            paraCsvNumero(calc.quantidadeNestaMedicao, 4),
+            paraCsvNumero(calc.valorNestaMedicao),
             paraCsvNumero(calc.acumuladaAnterior, 4),
             paraCsvNumero(calc.acumuladaAtual, 4),
-            paraCsvNumero(calc.percentualAtual * 100) + "%",
             paraCsvNumero(calc.valorAcumuladoAtual),
-            paraCsvNumero(calc.valorNestaMedicao),
           ]);
         });
-        linhas.push(["", "Subtotal — " + grupo.nome, "", "", "", "", "", "", paraCsvNumero(grupo.subtotalAcumulado), paraCsvNumero(grupo.subtotalMedicaoAtual)]);
+        linhas.push(["", "Subtotal — " + grupo.nome, "", "", "", "", "", "", "", "", paraCsvNumero(grupo.subtotalAcumulado)]);
       });
 
       linhas.push([]);
-      linhas.push(["", "TOTAL GERAL", "", "", "", "", "", "", paraCsvNumero(totalAcumuladoAtual), paraCsvNumero(totalMedicaoAtual)]);
+      linhas.push(["", "TOTAL GERAL (Custo Acumulado)", "", "", "", "", "", "", "", "", paraCsvNumero(totalAcumuladoAtual)]);
+      linhas.push(["", "Valor desta medição", "", "", "", "", "", "", "", "", paraCsvNumero(totalMedicaoAtual)]);
 
       if (memorial.length > 0) {
         linhas.push([]);
