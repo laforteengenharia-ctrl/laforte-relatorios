@@ -5,6 +5,7 @@ import { supabase } from "../../services/supabase";
 import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
+import MedicaoMemorial from "./MedicaoMemorial";
 
 // =====================================================
 // FORMATAÇÃO
@@ -34,6 +35,46 @@ function formatarPercentual(valor) {
 
 function gerarIdLocal() {
   return globalThis.crypto?.randomUUID?.() || (String(Date.now()) + "-" + Math.random().toString(16).slice(2));
+}
+
+// Normaliza texto para busca (sem acento, minúsculo) — usado tanto na caixa
+// de pesquisa de itens quanto para casar a descrição digitada com o
+// catálogo. Duplicado de propósito (mesmo padrão já usado em várias telas
+// deste projeto).
+function normalizarTexto(valor) {
+  return String(valor || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+// Sugestões de seções/categorias comuns da planilha de medição da CASAN —
+// aparecem no autocompletar do campo "Seção", mas o usuário pode digitar
+// qualquer nome (pedido do usuário em 04/12/2026, para deixar a Planilha
+// ATA com a mesma estrutura por código/seção do modelo oficial).
+const SECOES_SUGERIDAS = [
+  "CANTEIRO DE OBRAS",
+  "ADMINISTRAÇÃO LOCAL",
+  "SERVIÇOS TÉCNICOS",
+  "SERVIÇOS PRELIMINARES",
+  "MOVIMENTO DE TERRA",
+  "REDES",
+  "LIGAÇÕES",
+  "PAVIMENTAÇÃO",
+  "LIMPEZA E DESMOBILIZAÇÃO",
+];
+
+// Formata um número para CSV no padrão pt-BR (vírgula decimal) — mesmo
+// utilitário já usado em Orçamentos para exportar Excel sem precisar de
+// nenhuma biblioteca nova.
+function paraCsvNumero(valor, casas = 2) {
+  return (Number(valor) || 0).toFixed(casas).replace(".", ",");
+}
+
+function paraCsvCampo(valor) {
+  const texto = String(valor ?? "");
+  return /[;"\n]/.test(texto) ? '"' + texto.replace(/"/g, '""') + '"' : texto;
 }
 
 function dataLocalHoje() {
@@ -112,6 +153,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   const [carregandoItens, setCarregandoItens] = useState(true);
   const [erroItens, setErroItens] = useState("");
 
+  const [codigoItem, setCodigoItem] = useState("");
+  const [secaoItem, setSecaoItem] = useState("");
   const [descricaoItem, setDescricaoItem] = useState("");
   const [unidadeItem, setUnidadeItem] = useState("un");
   const [quantidadeItem, setQuantidadeItem] = useState("");
@@ -122,6 +165,14 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   const [editandoItemId, setEditandoItemId] = useState(null);
   const [edicaoItemForm, setEdicaoItemForm] = useState(null);
   const [removendoItemId, setRemovendoItemId] = useState(null);
+
+  // ------------------- PESQUISA DE ITENS (ATA e cada medição) -------------------
+  const [termoBusca, setTermoBusca] = useState("");
+
+  // ------------------- SUB-ABA DENTRO DE UMA MEDIÇÃO -------------------
+  // "planilha" = valor a cobrar (tela que já existia); "memorial" = memorial
+  // de cálculo (blocos livres) daquela medição.
+  const [subAbaMedicao, setSubAbaMedicao] = useState("planilha");
 
   // ------------------- MEDIÇÕES -------------------
   const [medicoes, setMedicoes] = useState([]);
@@ -141,6 +192,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   const [lancandoReceber, setLancandoReceber] = useState(false);
   const [erroLancarReceber, setErroLancarReceber] = useState("");
   const [medicoesLancadas, setMedicoesLancadas] = useState(() => new Set());
+  const [exportandoMedicao, setExportandoMedicao] = useState(false);
 
   // ------------------- ABAS (Planilha ATA / cada medição) -------------------
   // "ata" = aba com os itens do orçamento (planilha de preços padrão);
@@ -216,6 +268,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     setMedicaoSelecionadaId("");
     setMedicoesLancadas(new Set());
     setAbaAtiva("ata");
+    setSubAbaMedicao("planilha");
+    setTermoBusca("");
     setEditandoValorContrato(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contratoId]);
@@ -441,6 +495,93 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   const percentualAcumuladoGeral = totalOrcamento > 0 ? totalAcumuladoAtual / totalOrcamento : 0;
 
   // =====================================================
+  // SEÇÕES (organização por Código/Seção, igual à planilha oficial da
+  // CASAN) E PESQUISA DE ITENS — pedido do usuário em 04/12/2026.
+  // =====================================================
+
+  // Nomes de seção já usados neste contrato + sugestões padrão, para o
+  // autocompletar do campo "Seção" (sem repetir nomes).
+  const secoesConhecidas = useMemo(() => {
+    const vistas = new Set();
+    const lista = [];
+    itens.forEach((item) => {
+      const nome = (item.secao || "").trim();
+      if (nome && !vistas.has(nome)) {
+        vistas.add(nome);
+        lista.push(nome);
+      }
+    });
+    SECOES_SUGERIDAS.forEach((nome) => {
+      if (!vistas.has(nome)) {
+        vistas.add(nome);
+        lista.push(nome);
+      }
+    });
+    return lista;
+  }, [itens]);
+
+  const itensFiltrados = useMemo(() => {
+    const termo = normalizarTexto(termoBusca);
+    if (!termo) return itens;
+    return itens.filter(
+      (item) => normalizarTexto(item.codigo).includes(termo) || normalizarTexto(item.descricao).includes(termo)
+    );
+  }, [itens, termoBusca]);
+
+  // Agrupa os itens (já filtrados pela pesquisa) por seção, na ordem em que
+  // cada seção apareceu pela primeira vez, com subtotal de cada uma — igual
+  // à Planilha ATA do modelo da CASAN (ex.: "CANTEIRO DE OBRAS").
+  const gruposAta = useMemo(() => {
+    const porSecao = new Map();
+    const ordemDeAparicao = [];
+    itensFiltrados.forEach((item) => {
+      const nomeSecao = (item.secao || "Geral").trim() || "Geral";
+      if (!porSecao.has(nomeSecao)) {
+        porSecao.set(nomeSecao, []);
+        ordemDeAparicao.push(nomeSecao);
+      }
+      porSecao.get(nomeSecao).push(item);
+    });
+    return ordemDeAparicao.map((nomeSecao) => {
+      const itensDaSecao = porSecao.get(nomeSecao);
+      const subtotal = itensDaSecao.reduce(
+        (soma, item) => soma + (Number(item.quantidade_contratada) || 0) * (Number(item.valor_unitario) || 0),
+        0
+      );
+      return { nome: nomeSecao, subtotal, itens: itensDaSecao };
+    });
+  }, [itensFiltrados]);
+
+  const itensCalculadosFiltrados = useMemo(() => {
+    const termo = normalizarTexto(termoBusca);
+    if (!termo) return itensCalculados;
+    return itensCalculados.filter(
+      (calc) => normalizarTexto(calc.item.codigo).includes(termo) || normalizarTexto(calc.item.descricao).includes(termo)
+    );
+  }, [itensCalculados, termoBusca]);
+
+  // Mesmo agrupamento por seção, aplicado à planilha de cada medição —
+  // subtotal por seção das colunas de valor (acumulado e desta medição).
+  const gruposMedicao = useMemo(() => {
+    const porSecao = new Map();
+    const ordemDeAparicao = [];
+    itensCalculadosFiltrados.forEach((calc) => {
+      const nomeSecao = (calc.item.secao || "Geral").trim() || "Geral";
+      if (!porSecao.has(nomeSecao)) {
+        porSecao.set(nomeSecao, []);
+        ordemDeAparicao.push(nomeSecao);
+      }
+      porSecao.get(nomeSecao).push(calc);
+    });
+    return ordemDeAparicao.map((nomeSecao) => {
+      const calculosDaSecao = porSecao.get(nomeSecao);
+      const subtotalAcumulado = calculosDaSecao.reduce((soma, calc) => soma + calc.valorAcumuladoAtual, 0);
+      const subtotalMedicaoAtual = calculosDaSecao.reduce((soma, calc) => soma + calc.valorNestaMedicao, 0);
+      return { nome: nomeSecao, subtotalAcumulado, subtotalMedicaoAtual, calculos: calculosDaSecao };
+    });
+  }, [itensCalculadosFiltrados]);
+
+  // =====================================================
   // RESUMO FINANCEIRO DO CONTRATO (cabeçalho: valor de cada medição, total
   // usado e saldo livre) — usa sempre os valores já SALVOS de cada medição
   // (não o que está sendo digitado agora na aba aberta), para refletir o
@@ -572,6 +713,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
           {
             contrato_id: contratoId,
             ordem: itens.length + 1,
+            codigo: codigoItem.trim() || null,
+            secao: secaoItem.trim() || "Geral",
             descricao,
             unidade: unidadeItem.trim() || "un",
             quantidade_contratada: quantidade,
@@ -584,6 +727,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       if (error) throw error;
 
       setItens((atual) => [...atual, data]);
+      setCodigoItem("");
       setDescricaoItem("");
       setUnidadeItem("un");
       setQuantidadeItem("");
@@ -599,6 +743,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   function iniciarEdicaoItem(item) {
     setEditandoItemId(item.id);
     setEdicaoItemForm({
+      codigo: item.codigo || "",
+      secao: item.secao || "",
       descricao: item.descricao || "",
       unidade: item.unidade || "",
       quantidade_contratada: String(item.quantidade_contratada ?? ""),
@@ -624,9 +770,13 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     setSalvandoItem(true);
     try {
       const unidade = edicaoItemForm.unidade.trim() || "un";
+      const codigo = edicaoItemForm.codigo.trim() || null;
+      const secao = edicaoItemForm.secao.trim() || "Geral";
       const { error } = await supabase
         .from("contrato_itens")
         .update({
+          codigo,
+          secao,
           descricao,
           unidade,
           quantidade_contratada: quantidade,
@@ -639,7 +789,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       setItens((atual) =>
         atual.map((item) =>
           item.id === itemId
-            ? { ...item, descricao, unidade, quantidade_contratada: quantidade, valor_unitario: valorUnitario }
+            ? { ...item, codigo, secao, descricao, unidade, quantidade_contratada: quantidade, valor_unitario: valorUnitario }
             : item
         )
       );
@@ -741,6 +891,261 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   }
 
   // =====================================================
+  // EXPORTAR A PLANILHA DA MEDIÇÃO (PDF via impressão do navegador, Excel
+  // via CSV) — mesmo padrão de Orçamentos, sem precisar de nenhuma
+  // biblioteca nova. Inclui o memorial de cálculo da medição junto (pedido
+  // do usuário: "cada medição deve ter seu memorial de cálculo, junto as
+  // medições"), buscando sempre a versão já SALVA no banco (não um
+  // rascunho ainda não salvo na tela do memorial).
+  // =====================================================
+
+  async function buscarMemorialParaExportar(medicaoId) {
+    const { data: blocosData, error: erroBlocos } = await supabase
+      .from("medicao_memorial_blocos")
+      .select("*")
+      .eq("medicao_id", medicaoId)
+      .order("ordem", { ascending: true });
+    if (erroBlocos) throw erroBlocos;
+
+    const idsBlocos = (blocosData || []).map((bloco) => bloco.id);
+    let linhasData = [];
+    if (idsBlocos.length > 0) {
+      const { data, error } = await supabase
+        .from("medicao_memorial_linhas")
+        .select("*")
+        .in("bloco_id", idsBlocos)
+        .order("ordem", { ascending: true });
+      if (error) throw error;
+      linhasData = data || [];
+    }
+
+    const linhasPorBloco = new Map();
+    linhasData.forEach((linha) => {
+      if (!linhasPorBloco.has(linha.bloco_id)) linhasPorBloco.set(linha.bloco_id, []);
+      linhasPorBloco.get(linha.bloco_id).push(linha);
+    });
+
+    return (blocosData || []).map((bloco) => ({
+      titulo: bloco.titulo || "",
+      colunas: Array.isArray(bloco.colunas) ? bloco.colunas : [],
+      linhas: (linhasPorBloco.get(bloco.id) || []).map((linha) => ({
+        rotulo: linha.rotulo || "",
+        valores: Array.isArray(linha.valores) ? linha.valores : [],
+      })),
+    }));
+  }
+
+  async function exportarMedicaoPdf() {
+    if (!medicaoSelecionada || itensCalculados.length === 0) {
+      alert("Nenhum item para exportar.");
+      return;
+    }
+    setExportandoMedicao(true);
+    try {
+      const memorial = await buscarMemorialParaExportar(medicaoSelecionada.id);
+
+      const janela = window.open("", "_blank");
+      if (!janela) {
+        alert("Permita a abertura de pop-ups para exportar a medição em PDF.");
+        return;
+      }
+
+      const escapar = (valor) =>
+        String(valor ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+      const tituloMedicao = escapar(rotuloMedicao(medicaoSelecionada));
+      const dataGeracao = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date());
+
+      const tabelasSecoes = gruposMedicao
+        .map((grupo) => {
+          const linhasItens = grupo.calculos
+            .map(
+              (calc) => `<tr>
+                <td>${escapar(calc.item.codigo || "—")}</td>
+                <td>${escapar(calc.item.descricao)}</td>
+                <td class="num">${escapar(calc.item.unidade || "—")}</td>
+                <td class="num">${escapar(formatarMoeda(calc.item.valor_unitario))}</td>
+                <td class="num">${escapar(formatarNumero(calc.item.quantidade_contratada, 4))}</td>
+                <td class="num">${escapar(formatarNumero(calc.acumuladaAnterior, 4))}</td>
+                <td class="num">${escapar(formatarNumero(calc.acumuladaAtual, 4))}</td>
+                <td class="num">${escapar(formatarPercentual(calc.percentualAtual))}</td>
+                <td class="num">${escapar(formatarMoeda(calc.valorAcumuladoAtual))}</td>
+                <td class="num">${escapar(formatarMoeda(calc.valorNestaMedicao))}</td>
+              </tr>`
+            )
+            .join("");
+          return `<table class="tabela-secao">
+            <thead>
+              <tr class="cabecalho-secao"><th colspan="10">${escapar(grupo.nome)}</th></tr>
+              <tr>
+                <th>Código</th><th>Serviços</th><th>Un.</th><th>Preço unit.</th><th>Qtd. contratada</th>
+                <th>Qtd. acum. anterior</th><th>Qtd. acum. atual</th><th>% exec.</th><th>Custo acumulado</th><th>Valor desta medição</th>
+              </tr>
+            </thead>
+            <tbody>${linhasItens}</tbody>
+            <tfoot><tr class="subtotal-secao"><td colspan="8">Subtotal — ${escapar(grupo.nome)}</td><td class="num">${escapar(formatarMoeda(grupo.subtotalAcumulado))}</td><td class="num">${escapar(formatarMoeda(grupo.subtotalMedicaoAtual))}</td></tr></tfoot>
+          </table>`;
+        })
+        .join("");
+
+      const tabelasMemorial = memorial
+        .map((bloco) => {
+          const linhasBloco = bloco.linhas
+            .map(
+              (linha) =>
+                `<tr><td>${escapar(linha.rotulo)}</td>${linha.valores
+                  .map((valor) => `<td class="num">${escapar(valor != null ? formatarNumero(valor, 4) : "")}</td>`)
+                  .join("")}</tr>`
+            )
+            .join("");
+          const somaColunas = bloco.colunas.map((_, indice) =>
+            bloco.linhas.reduce((soma, linha) => soma + (Number(linha.valores[indice]) || 0), 0)
+          );
+          return `<table class="tabela-memorial">
+            <thead>
+              <tr class="cabecalho-secao"><th colspan="${bloco.colunas.length + 1}">${escapar(bloco.titulo || "Bloco")}</th></tr>
+              <tr><th>Item</th>${bloco.colunas.map((coluna) => `<th>${escapar(coluna)}</th>`).join("")}</tr>
+            </thead>
+            <tbody>${linhasBloco}</tbody>
+            ${
+              bloco.colunas.length > 0
+                ? `<tfoot><tr class="subtotal-secao"><td>Soma</td>${somaColunas
+                    .map((soma) => `<td class="num">${escapar(formatarNumero(soma, 4))}</td>`)
+                    .join("")}</tr></tfoot>`
+                : ""
+            }
+          </table>`;
+        })
+        .join("");
+
+      const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Boletim de Medição — ${tituloMedicao}</title><style>
+        *{box-sizing:border-box}html,body{margin:0;color:#111;font-family:Arial,Helvetica,sans-serif}
+        .toolbar{position:sticky;top:0;z-index:2;padding:10px;text-align:center;background:#f1f5f9;border-bottom:1px solid #cbd5e1}
+        .toolbar button{padding:10px 18px;border:0;border-radius:6px;background:#176b76;color:#fff;font-weight:700;font-size:14px;cursor:pointer}
+        .pagina{width:296mm;min-height:210mm;padding:12mm;margin:16px auto;background:#fff;box-shadow:0 2px 14px #0002}
+        h1{font-size:15pt;margin:0 0 1mm;text-align:center}
+        .subtitulo{font-size:9.5pt;color:#555;margin:0 0 2mm;text-align:center}
+        .info-contrato{font-size:10pt;margin:0 0 6mm;text-align:center}
+        h2{font-size:12pt;margin:10mm 0 3mm}
+        table{width:100%;border-collapse:collapse;font-size:8pt;margin-bottom:4mm}
+        th,td{border:1px solid #c7d1da;padding:1.6mm 1.8mm;text-align:left}
+        th{background:#eef2f5;font-size:7.3pt;text-transform:uppercase}
+        .cabecalho-secao th{background:#176b76;color:#fff;font-size:8.8pt;text-transform:none}
+        .subtotal-secao td{background:#f0f4f3;font-weight:700}
+        .num{text-align:right;white-space:nowrap}
+        @page{size:A4 landscape;margin:0}
+        @media print{.toolbar{display:none!important}.pagina{margin:0;box-shadow:none;width:auto;min-height:0}}
+      </style></head><body>
+        <div class="toolbar"><button type="button" onclick="window.print()">Imprimir / Salvar como PDF</button></div>
+        <section class="pagina">
+          <h1>BOLETIM DE MEDIÇÃO</h1>
+          <p class="subtitulo">La Forte Engenharia — Gerado em ${escapar(dataGeracao)}</p>
+          <p class="info-contrato">Contrato ${escapar(contratoSelecionado?.numero)} — ${escapar(contratoSelecionado?.nome)} — ${tituloMedicao} (${escapar(formatarPeriodo(medicaoSelecionada))})</p>
+          ${tabelasSecoes}
+          <table class="tabela-secao"><tfoot><tr class="subtotal-secao"><td style="width:80%">TOTAL GERAL</td><td class="num">${escapar(formatarMoeda(totalAcumuladoAtual))}</td><td class="num">${escapar(formatarMoeda(totalMedicaoAtual))}</td></tr></tfoot></table>
+          ${memorial.length > 0 ? `<h2>MEMORIAL DE CÁLCULO</h2>${tabelasMemorial}` : ""}
+        </section>
+      </body></html>`;
+
+      janela.document.open();
+      janela.document.write(html);
+      janela.document.close();
+      janela.focus();
+    } catch (erro) {
+      console.error("Erro ao exportar a medição em PDF:", erro);
+      alert("Não foi possível exportar a medição em PDF.\n\n" + (erro.message || ""));
+    } finally {
+      setExportandoMedicao(false);
+    }
+  }
+
+  async function exportarMedicaoExcel() {
+    if (!medicaoSelecionada || itensCalculados.length === 0) {
+      alert("Nenhum item para exportar.");
+      return;
+    }
+    setExportandoMedicao(true);
+    try {
+      const memorial = await buscarMemorialParaExportar(medicaoSelecionada.id);
+
+      const linhas = [
+        ["Contrato " + (contratoSelecionado?.numero || ""), contratoSelecionado?.nome || "", rotuloMedicao(medicaoSelecionada)],
+        [],
+        [
+          "Código",
+          "Serviços",
+          "Unidade",
+          "Preço unitário",
+          "Qtd. contratada",
+          "Qtd. acumulada anterior",
+          "Qtd. acumulada atual",
+          "% executado",
+          "Custo acumulado",
+          "Valor desta medição",
+        ],
+      ];
+
+      gruposMedicao.forEach((grupo) => {
+        linhas.push([grupo.nome]);
+        grupo.calculos.forEach((calc) => {
+          linhas.push([
+            calc.item.codigo || "",
+            calc.item.descricao,
+            calc.item.unidade || "",
+            paraCsvNumero(calc.item.valor_unitario),
+            paraCsvNumero(calc.item.quantidade_contratada, 4),
+            paraCsvNumero(calc.acumuladaAnterior, 4),
+            paraCsvNumero(calc.acumuladaAtual, 4),
+            paraCsvNumero(calc.percentualAtual * 100) + "%",
+            paraCsvNumero(calc.valorAcumuladoAtual),
+            paraCsvNumero(calc.valorNestaMedicao),
+          ]);
+        });
+        linhas.push(["", "Subtotal — " + grupo.nome, "", "", "", "", "", "", paraCsvNumero(grupo.subtotalAcumulado), paraCsvNumero(grupo.subtotalMedicaoAtual)]);
+      });
+
+      linhas.push([]);
+      linhas.push(["", "TOTAL GERAL", "", "", "", "", "", "", paraCsvNumero(totalAcumuladoAtual), paraCsvNumero(totalMedicaoAtual)]);
+
+      if (memorial.length > 0) {
+        linhas.push([]);
+        linhas.push(["MEMORIAL DE CÁLCULO"]);
+        memorial.forEach((bloco) => {
+          linhas.push([]);
+          linhas.push([bloco.titulo || "Bloco"]);
+          linhas.push(["Item", ...bloco.colunas]);
+          bloco.linhas.forEach((linha) => {
+            linhas.push([linha.rotulo, ...linha.valores.map((valor) => (valor != null ? paraCsvNumero(valor, 4) : ""))]);
+          });
+          if (bloco.colunas.length > 0) {
+            const somaColunas = bloco.colunas.map((_, indice) =>
+              bloco.linhas.reduce((soma, linha) => soma + (Number(linha.valores[indice]) || 0), 0)
+            );
+            linhas.push(["Soma", ...somaColunas.map((soma) => paraCsvNumero(soma, 4))]);
+          }
+        });
+      }
+
+      const conteudoCsv = "﻿" + linhas.map((linha) => linha.map(paraCsvCampo).join(";")).join("\r\n");
+      const blob = new Blob([conteudoCsv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const nomeArquivo = rotuloMedicao(medicaoSelecionada).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+      link.href = url;
+      link.download = "contrato-" + (contratoSelecionado?.numero || "") + "-" + (nomeArquivo || "medicao") + ".csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (erro) {
+      console.error("Erro ao exportar a medição em Excel:", erro);
+      alert("Não foi possível exportar a medição em Excel.\n\n" + (erro.message || ""));
+    } finally {
+      setExportandoMedicao(false);
+    }
+  }
+
+  // =====================================================
   // RENDER
   // =====================================================
 
@@ -837,7 +1242,10 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         <button
           type="button"
           className={"medicao-contrato-aba" + (abaAtiva === "ata" ? " medicao-contrato-aba-ativa" : "")}
-          onClick={() => setAbaAtiva("ata")}
+          onClick={() => {
+            setAbaAtiva("ata");
+            setTermoBusca("");
+          }}
         >
           📋 Planilha ATA
         </button>
@@ -849,6 +1257,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
             onClick={() => {
               setAbaAtiva(String(medicao.id));
               setMedicaoSelecionadaId(String(medicao.id));
+              setSubAbaMedicao("planilha");
+              setTermoBusca("");
             }}
           >
             {rotuloMedicao(medicao)}
@@ -859,7 +1269,17 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       {/* ORÇAMENTO DO CONTRATO (aba "Planilha ATA") */}
       {abaAtiva === "ata" && (
       <section className="medicao-contrato-cartao">
-        <h2>Itens do orçamento (planilha de preços)</h2>
+        <div className="medicao-contrato-itens-cabecalho">
+          <h2>Itens do orçamento (planilha de preços)</h2>
+          <input
+            type="search"
+            className="medicao-contrato-busca"
+            value={termoBusca}
+            onChange={(e) => setTermoBusca(e.target.value)}
+            placeholder="🔎 Buscar por código ou descrição..."
+            aria-label="Buscar item por código ou descrição"
+          />
+        </div>
 
         {carregandoItens ? (
           <div className="medicao-contrato-vazio">Carregando itens...</div>
@@ -872,6 +1292,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                 <table className="medicao-contrato-tabela">
                   <thead>
                     <tr>
+                      <th scope="col">Código</th>
                       <th scope="col">Descrição</th>
                       <th scope="col">Unidade</th>
                       <th scope="col">Qtd. contratada</th>
@@ -882,84 +1303,118 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {itens.map((item) =>
-                      editandoItemId === item.id ? (
-                        <tr key={item.id} className="medicao-contrato-linha-edicao">
-                          <td data-label="Descrição">
-                            <input
-                              type="text"
-                              value={edicaoItemForm.descricao}
-                              onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, descricao: e.target.value }))}
-                              maxLength={200}
-                            />
-                          </td>
-                          <td data-label="Unidade">
-                            <input
-                              type="text"
-                              value={edicaoItemForm.unidade}
-                              onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, unidade: e.target.value }))}
-                              maxLength={20}
-                            />
-                          </td>
-                          <td data-label="Qtd. contratada">
-                            <input
-                              type="number"
-                              min="0.0001"
-                              step="0.0001"
-                              value={edicaoItemForm.quantidade_contratada}
-                              onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, quantidade_contratada: e.target.value }))}
-                            />
-                          </td>
-                          <td data-label="Valor unitário">
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={edicaoItemForm.valor_unitario}
-                              onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, valor_unitario: e.target.value }))}
-                            />
-                          </td>
-                          <td data-label="Valor total" className="medicao-contrato-valor">
-                            {formatarMoeda(Number(edicaoItemForm.quantidade_contratada || 0) * Number(edicaoItemForm.valor_unitario || 0))}
-                          </td>
-                          <td className="medicao-contrato-acoes-celula">
-                            <button type="button" onClick={() => salvarEdicaoItem(item.id)} disabled={salvandoItem}>
-                              Salvar
-                            </button>
-                            <button type="button" onClick={cancelarEdicaoItem} disabled={salvandoItem}>
-                              Cancelar
-                            </button>
-                          </td>
-                        </tr>
-                      ) : (
-                        <tr key={item.id}>
-                          <td data-label="Descrição">{item.descricao}</td>
-                          <td data-label="Unidade">{item.unidade || "—"}</td>
-                          <td data-label="Qtd. contratada" className="medicao-contrato-valor">
-                            {formatarNumero(item.quantidade_contratada, 4)}
-                          </td>
-                          <td data-label="Valor unitário" className="medicao-contrato-valor">
-                            {formatarMoeda(item.valor_unitario)}
-                          </td>
-                          <td data-label="Valor total" className="medicao-contrato-valor">
-                            {formatarMoeda(Number(item.quantidade_contratada) * Number(item.valor_unitario))}
-                          </td>
-                          <td className="medicao-contrato-acoes-celula">
-                            <button type="button" onClick={() => iniciarEdicaoItem(item)}>
-                              Editar
-                            </button>
-                            <button type="button" onClick={() => removerItem(item)} disabled={removendoItemId === item.id}>
-                              {removendoItemId === item.id ? "Removendo..." : "Remover"}
-                            </button>
-                          </td>
-                        </tr>
-                      )
-                    )}
-                  </tbody>
+                  {gruposAta.map((grupo) => (
+                    <tbody key={grupo.nome}>
+                      <tr className="medicao-contrato-secao-cabecalho">
+                        <td colSpan="7">{grupo.nome}</td>
+                      </tr>
+                      {grupo.itens.map((item) =>
+                        editandoItemId === item.id ? (
+                          <tr key={item.id} className="medicao-contrato-linha-edicao">
+                            <td data-label="Código">
+                              <input
+                                type="text"
+                                value={edicaoItemForm.codigo}
+                                onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, codigo: e.target.value }))}
+                                placeholder="Código"
+                                maxLength={30}
+                              />
+                            </td>
+                            <td data-label="Descrição">
+                              <input
+                                type="text"
+                                className="medicao-contrato-campo-secao-edicao"
+                                list="medicao-contrato-secoes-lista"
+                                value={edicaoItemForm.secao}
+                                onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, secao: e.target.value }))}
+                                placeholder="Seção/categoria"
+                                maxLength={120}
+                              />
+                              <input
+                                type="text"
+                                value={edicaoItemForm.descricao}
+                                onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, descricao: e.target.value }))}
+                                placeholder="Descrição"
+                                maxLength={200}
+                              />
+                            </td>
+                            <td data-label="Unidade">
+                              <input
+                                type="text"
+                                value={edicaoItemForm.unidade}
+                                onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, unidade: e.target.value }))}
+                                maxLength={20}
+                              />
+                            </td>
+                            <td data-label="Qtd. contratada">
+                              <input
+                                type="number"
+                                min="0.0001"
+                                step="0.0001"
+                                value={edicaoItemForm.quantidade_contratada}
+                                onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, quantidade_contratada: e.target.value }))}
+                              />
+                            </td>
+                            <td data-label="Valor unitário">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={edicaoItemForm.valor_unitario}
+                                onChange={(e) => setEdicaoItemForm((atual) => ({ ...atual, valor_unitario: e.target.value }))}
+                              />
+                            </td>
+                            <td data-label="Valor total" className="medicao-contrato-valor">
+                              {formatarMoeda(Number(edicaoItemForm.quantidade_contratada || 0) * Number(edicaoItemForm.valor_unitario || 0))}
+                            </td>
+                            <td className="medicao-contrato-acoes-celula">
+                              <button type="button" onClick={() => salvarEdicaoItem(item.id)} disabled={salvandoItem}>
+                                Salvar
+                              </button>
+                              <button type="button" onClick={cancelarEdicaoItem} disabled={salvandoItem}>
+                                Cancelar
+                              </button>
+                            </td>
+                          </tr>
+                        ) : (
+                          <tr key={item.id}>
+                            <td data-label="Código" className="medicao-contrato-codigo-celula">
+                              {item.codigo || "—"}
+                            </td>
+                            <td data-label="Descrição">{item.descricao}</td>
+                            <td data-label="Unidade">{item.unidade || "—"}</td>
+                            <td data-label="Qtd. contratada" className="medicao-contrato-valor">
+                              {formatarNumero(item.quantidade_contratada, 4)}
+                            </td>
+                            <td data-label="Valor unitário" className="medicao-contrato-valor">
+                              {formatarMoeda(item.valor_unitario)}
+                            </td>
+                            <td data-label="Valor total" className="medicao-contrato-valor">
+                              {formatarMoeda(Number(item.quantidade_contratada) * Number(item.valor_unitario))}
+                            </td>
+                            <td className="medicao-contrato-acoes-celula">
+                              <button type="button" onClick={() => iniciarEdicaoItem(item)}>
+                                Editar
+                              </button>
+                              <button type="button" onClick={() => removerItem(item)} disabled={removendoItemId === item.id}>
+                                {removendoItemId === item.id ? "Removendo..." : "Remover"}
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      )}
+                      <tr className="medicao-contrato-secao-subtotal">
+                        <td colSpan="5">Subtotal — {grupo.nome}</td>
+                        <td className="medicao-contrato-valor">
+                          <strong>{formatarMoeda(grupo.subtotal)}</strong>
+                        </td>
+                        <td></td>
+                      </tr>
+                    </tbody>
+                  ))}
                   <tfoot>
                     <tr>
-                      <td colSpan="4">Total do orçamento</td>
+                      <td colSpan="5">Total do orçamento</td>
                       <td className="medicao-contrato-valor">
                         <strong>{formatarMoeda(totalOrcamento)}</strong>
                       </td>
@@ -971,8 +1426,38 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
             )}
 
             {itens.length === 0 && <div className="medicao-contrato-vazio">Nenhum item cadastrado neste orçamento ainda.</div>}
+            {itens.length > 0 && gruposAta.length === 0 && (
+              <div className="medicao-contrato-vazio">Nenhum item encontrado para "{termoBusca}".</div>
+            )}
+
+            <datalist id="medicao-contrato-secoes-lista">
+              {secoesConhecidas.map((nome) => (
+                <option key={nome} value={nome} />
+              ))}
+            </datalist>
 
             <form className="medicao-contrato-form-item" onSubmit={adicionarItem}>
+              <label className="medicao-contrato-campo">
+                Código
+                <input
+                  type="text"
+                  value={codigoItem}
+                  onChange={(e) => setCodigoItem(e.target.value)}
+                  placeholder="Ex.: 10102"
+                  maxLength={30}
+                />
+              </label>
+              <label className="medicao-contrato-campo">
+                Seção
+                <input
+                  type="text"
+                  list="medicao-contrato-secoes-lista"
+                  value={secaoItem}
+                  onChange={(e) => setSecaoItem(e.target.value)}
+                  placeholder="Ex.: Canteiro de obras"
+                  maxLength={120}
+                />
+              </label>
               <label className="medicao-contrato-campo medicao-contrato-campo-descricao">
                 Descrição
                 <input
@@ -1033,8 +1518,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       {abaAtiva !== "ata" && (
       <section className="medicao-contrato-cartao">
         <h2>
-          Planilha de {medicaoSelecionada ? rotuloMedicao(medicaoSelecionada) : "Medição"} — valor a
-          cobrar
+          {medicaoSelecionada ? rotuloMedicao(medicaoSelecionada) : "Medição"}
+          {subAbaMedicao === "planilha" ? " — valor a cobrar" : " — memorial de cálculo"}
         </h2>
 
         {carregandoMedicoes ? (
@@ -1051,126 +1536,199 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
               </>
             )}
           </div>
-        ) : itens.length === 0 ? (
-          <div className="medicao-contrato-vazio">
-            Cadastre ao menos um item do orçamento acima antes de montar a planilha de medição.
-          </div>
         ) : (
           <>
-            <div className="medicao-contrato-info-medicao">
-              <span>{formatarPeriodo(medicaoSelecionada || {})}</span>
-              {medicaoAnterior && (
-                <span className="medicao-contrato-medicao-anterior">
-                  Comparando com a {rotuloMedicao(medicaoAnterior)}
-                </span>
-              )}
+            <div className="medicao-contrato-subabas" role="tablist" aria-label="Medição">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={subAbaMedicao === "planilha"}
+                className={"medicao-contrato-subaba" + (subAbaMedicao === "planilha" ? " medicao-contrato-subaba-ativa" : "")}
+                onClick={() => setSubAbaMedicao("planilha")}
+              >
+                📐 Planilha
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={subAbaMedicao === "memorial"}
+                className={"medicao-contrato-subaba" + (subAbaMedicao === "memorial" ? " medicao-contrato-subaba-ativa" : "")}
+                onClick={() => setSubAbaMedicao("memorial")}
+              >
+                📝 Memorial de cálculo
+              </button>
             </div>
 
-            {carregandoQuantidades ? (
-              <div className="medicao-contrato-vazio">Carregando valores já registrados...</div>
+            {subAbaMedicao === "memorial" ? (
+              <MedicaoMemorial
+                key={medicaoSelecionadaId}
+                medicaoId={Number(medicaoSelecionadaId)}
+                medicaoLabel={medicaoSelecionada ? rotuloMedicao(medicaoSelecionada) : "esta medição"}
+              />
+            ) : itens.length === 0 ? (
+              <div className="medicao-contrato-vazio">
+                Cadastre ao menos um item do orçamento acima antes de montar a planilha de medição.
+              </div>
             ) : (
               <>
-                <div className="medicao-contrato-tabela-wrap">
-                  <table className="medicao-contrato-tabela medicao-contrato-tabela-medicao">
-                    <thead>
-                      <tr>
-                        <th scope="col">Item</th>
-                        <th scope="col">Qtd. contratada</th>
-                        <th scope="col">Qtd. acumulada até esta medição</th>
-                        <th scope="col">% executado</th>
-                        <th scope="col">Valor acumulado</th>
-                        <th scope="col">Medição anterior</th>
-                        <th scope="col">Valor desta medição</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {itensCalculados.map((calc) => (
-                        <tr key={calc.item.id}>
-                          <td data-label="Item">
-                            {calc.item.descricao}
-                            <span className="medicao-contrato-unidade"> ({calc.item.unidade || "un"})</span>
-                          </td>
-                          <td data-label="Qtd. contratada" className="medicao-contrato-valor">
-                            {formatarNumero(calc.item.quantidade_contratada, 4)}
-                          </td>
-                          <td data-label="Qtd. acumulada até esta medição">
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.0001"
-                              className={calc.excedeContratado ? "medicao-contrato-input-alerta" : ""}
-                              value={edicaoAtual[calc.item.id] ?? ""}
-                              onChange={(e) => alterarQuantidade(calc.item.id, e.target.value)}
-                              title={calc.excedeContratado ? "Quantidade acima da contratada" : undefined}
-                            />
-                          </td>
-                          <td data-label="% executado" className="medicao-contrato-valor">
-                            {formatarPercentual(calc.percentualAtual)}
-                          </td>
-                          <td data-label="Valor acumulado" className="medicao-contrato-valor">
-                            {formatarMoeda(calc.valorAcumuladoAtual)}
-                          </td>
-                          <td data-label="Medição anterior" className="medicao-contrato-valor">
-                            {formatarMoeda(calc.valorAcumuladoAnterior)}
-                          </td>
-                          <td data-label="Valor desta medição" className="medicao-contrato-valor">
-                            <strong>{formatarMoeda(calc.valorNestaMedicao)}</strong>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <td colSpan="4">Total</td>
-                        <td className="medicao-contrato-valor">
-                          <strong>{formatarMoeda(totalAcumuladoAtual)}</strong>
-                        </td>
-                        <td></td>
-                        <td className="medicao-contrato-valor">
-                          <strong>{formatarMoeda(totalMedicaoAtual)}</strong>
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
+                <div className="medicao-contrato-info-medicao">
+                  <span>{formatarPeriodo(medicaoSelecionada || {})}</span>
+                  {medicaoAnterior && (
+                    <span className="medicao-contrato-medicao-anterior">
+                      Comparando com a {rotuloMedicao(medicaoAnterior)}
+                    </span>
+                  )}
                 </div>
 
-                <div className="medicao-contrato-resumo-medicao">
-                  <div className="medicao-contrato-resumo-card">
-                    <span>Avanço físico acumulado do contrato</span>
-                    <strong>{formatarPercentual(percentualAcumuladoGeral)}</strong>
-                  </div>
-                  <div className="medicao-contrato-resumo-card">
-                    <span>Valor a cobrar nesta medição</span>
-                    <strong>{formatarMoeda(totalMedicaoAtual)}</strong>
+                <div className="medicao-contrato-itens-cabecalho">
+                  <input
+                    type="search"
+                    className="medicao-contrato-busca"
+                    value={termoBusca}
+                    onChange={(e) => setTermoBusca(e.target.value)}
+                    placeholder="🔎 Buscar por código ou descrição..."
+                    aria-label="Buscar item por código ou descrição"
+                  />
+                  <div className="medicao-contrato-exportar-botoes">
+                    <button type="button" className="medicao-contrato-exportar" onClick={exportarMedicaoPdf} disabled={exportandoMedicao}>
+                      📄 Exportar PDF
+                    </button>
+                    <button type="button" className="medicao-contrato-exportar" onClick={exportarMedicaoExcel} disabled={exportandoMedicao}>
+                      📊 Exportar Excel
+                    </button>
                   </div>
                 </div>
 
-                {erroSalvarQuantidades && <p className="medicao-contrato-erro-formulario">{erroSalvarQuantidades}</p>}
-                {sucessoSalvar && <p className="medicao-contrato-sucesso">Quantidades salvas.</p>}
-                {erroLancarReceber && <p className="medicao-contrato-erro-formulario">{erroLancarReceber}</p>}
+                {carregandoQuantidades ? (
+                  <div className="medicao-contrato-vazio">Carregando valores já registrados...</div>
+                ) : (
+                  <>
+                    <div className="medicao-contrato-tabela-wrap">
+                      <table className="medicao-contrato-tabela medicao-contrato-tabela-medicao">
+                        <thead>
+                          <tr>
+                            <th scope="col">Código</th>
+                            <th scope="col">Item</th>
+                            <th scope="col">Qtd. contratada</th>
+                            <th scope="col">Qtd. acumulada até esta medição</th>
+                            <th scope="col">% executado</th>
+                            <th scope="col">Valor acumulado</th>
+                            <th scope="col">Medição anterior</th>
+                            <th scope="col">Valor desta medição</th>
+                          </tr>
+                        </thead>
+                        {gruposMedicao.map((grupo) => (
+                          <tbody key={grupo.nome}>
+                            <tr className="medicao-contrato-secao-cabecalho">
+                              <td colSpan="8">{grupo.nome}</td>
+                            </tr>
+                            {grupo.calculos.map((calc) => (
+                              <tr key={calc.item.id}>
+                                <td data-label="Código" className="medicao-contrato-codigo-celula">
+                                  {calc.item.codigo || "—"}
+                                </td>
+                                <td data-label="Item">
+                                  {calc.item.descricao}
+                                  <span className="medicao-contrato-unidade"> ({calc.item.unidade || "un"})</span>
+                                </td>
+                                <td data-label="Qtd. contratada" className="medicao-contrato-valor">
+                                  {formatarNumero(calc.item.quantidade_contratada, 4)}
+                                </td>
+                                <td data-label="Qtd. acumulada até esta medição">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.0001"
+                                    className={calc.excedeContratado ? "medicao-contrato-input-alerta" : ""}
+                                    value={edicaoAtual[calc.item.id] ?? ""}
+                                    onChange={(e) => alterarQuantidade(calc.item.id, e.target.value)}
+                                    title={calc.excedeContratado ? "Quantidade acima da contratada" : undefined}
+                                  />
+                                </td>
+                                <td data-label="% executado" className="medicao-contrato-valor">
+                                  {formatarPercentual(calc.percentualAtual)}
+                                </td>
+                                <td data-label="Valor acumulado" className="medicao-contrato-valor">
+                                  {formatarMoeda(calc.valorAcumuladoAtual)}
+                                </td>
+                                <td data-label="Medição anterior" className="medicao-contrato-valor">
+                                  {formatarMoeda(calc.valorAcumuladoAnterior)}
+                                </td>
+                                <td data-label="Valor desta medição" className="medicao-contrato-valor">
+                                  <strong>{formatarMoeda(calc.valorNestaMedicao)}</strong>
+                                </td>
+                              </tr>
+                            ))}
+                            <tr className="medicao-contrato-secao-subtotal">
+                              <td colSpan="5">Subtotal — {grupo.nome}</td>
+                              <td className="medicao-contrato-valor">
+                                <strong>{formatarMoeda(grupo.subtotalAcumulado)}</strong>
+                              </td>
+                              <td></td>
+                              <td className="medicao-contrato-valor">
+                                <strong>{formatarMoeda(grupo.subtotalMedicaoAtual)}</strong>
+                              </td>
+                            </tr>
+                          </tbody>
+                        ))}
+                        <tfoot>
+                          <tr>
+                            <td colSpan="5">Total</td>
+                            <td className="medicao-contrato-valor">
+                              <strong>{formatarMoeda(totalAcumuladoAtual)}</strong>
+                            </td>
+                            <td></td>
+                            <td className="medicao-contrato-valor">
+                              <strong>{formatarMoeda(totalMedicaoAtual)}</strong>
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
 
-                <div className="medicao-contrato-acoes-medicao">
-                  <button
-                    type="button"
-                    className="medicao-contrato-salvar"
-                    onClick={salvarQuantidades}
-                    disabled={salvandoQuantidades}
-                  >
-                    {salvandoQuantidades ? "Salvando..." : "💾 Salvar quantidades"}
-                  </button>
-                  <button
-                    type="button"
-                    className="medicao-contrato-lancar-receber"
-                    onClick={lancarEmContasReceber}
-                    disabled={lancandoReceber || !(totalMedicaoAtual > 0) || medicoesLancadas.has(String(medicaoSelecionadaId))}
-                  >
-                    {lancandoReceber
-                      ? "Lançando..."
-                      : medicoesLancadas.has(String(medicaoSelecionadaId))
-                      ? "✓ Lançado em Contas a Receber"
-                      : "🧾 Lançar em Contas a Receber"}
-                  </button>
-                </div>
+                    {gruposMedicao.length === 0 && (
+                      <div className="medicao-contrato-vazio">Nenhum item encontrado para "{termoBusca}".</div>
+                    )}
+
+                    <div className="medicao-contrato-resumo-medicao">
+                      <div className="medicao-contrato-resumo-card">
+                        <span>Avanço físico acumulado do contrato</span>
+                        <strong>{formatarPercentual(percentualAcumuladoGeral)}</strong>
+                      </div>
+                      <div className="medicao-contrato-resumo-card">
+                        <span>Valor a cobrar nesta medição</span>
+                        <strong>{formatarMoeda(totalMedicaoAtual)}</strong>
+                      </div>
+                    </div>
+
+                    {erroSalvarQuantidades && <p className="medicao-contrato-erro-formulario">{erroSalvarQuantidades}</p>}
+                    {sucessoSalvar && <p className="medicao-contrato-sucesso">Quantidades salvas.</p>}
+                    {erroLancarReceber && <p className="medicao-contrato-erro-formulario">{erroLancarReceber}</p>}
+
+                    <div className="medicao-contrato-acoes-medicao">
+                      <button
+                        type="button"
+                        className="medicao-contrato-salvar"
+                        onClick={salvarQuantidades}
+                        disabled={salvandoQuantidades}
+                      >
+                        {salvandoQuantidades ? "Salvando..." : "💾 Salvar quantidades"}
+                      </button>
+                      <button
+                        type="button"
+                        className="medicao-contrato-lancar-receber"
+                        onClick={lancarEmContasReceber}
+                        disabled={lancandoReceber || !(totalMedicaoAtual > 0) || medicoesLancadas.has(String(medicaoSelecionadaId))}
+                      >
+                        {lancandoReceber
+                          ? "Lançando..."
+                          : medicoesLancadas.has(String(medicaoSelecionadaId))
+                          ? "✓ Lançado em Contas a Receber"
+                          : "🧾 Lançar em Contas a Receber"}
+                      </button>
+                    </div>
+                  </>
+                )}
               </>
             )}
           </>
