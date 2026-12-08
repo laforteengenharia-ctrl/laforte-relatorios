@@ -75,6 +75,17 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
   const [selecaoFotoAlterada, setSelecaoFotoAlterada] = useState(false);
   const cacheImagensRef = useRef(new Map());
 
+  // ===================================================
+  // RELATÓRIO FOTOGRÁFICO COMPLETO DO CONTRATO (junta as fotos de todas as
+  // medições já feitas, organizadas por frente) — pedido do usuário em
+  // 08/12/2026: "quando é finalizado um contrato é solicitado um relatório
+  // fotográfico completo [...] juntar todos os relatórios realizados do
+  // contrato em um só, mas cada frente com suas obras".
+  // ===================================================
+
+  const [gerandoRelatorioCompleto, setGerandoRelatorioCompleto] = useState(false);
+  const [progressoRelatorioCompleto, setProgressoRelatorioCompleto] = useState("");
+
   // =====================================================
   // CARREGAR CONTRATOS
   // =====================================================
@@ -1407,6 +1418,134 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
       setProgressoWord("");
     }
   }
+
+  // =====================================================
+  // RELATÓRIO FOTOGRÁFICO COMPLETO DO CONTRATO
+  // =====================================================
+  // Junta as fotos de TODAS as medições já cadastradas deste contrato num
+  // único Word, organizado por frente (e, dentro de cada frente, pelas
+  // medições em ordem) — pedido do usuário em 08/12/2026, para quando o
+  // contrato é finalizado e a CASAN pede o relatório fotográfico completo.
+  //
+  // Diferente do "Atualizar Word" de cada medição (que fica sincronizado na
+  // pasta do Drive e é uma cópia de trabalho), este é o relatório final:
+  // baixa direto no computador de quem gerou, pra entregar como quiser.
+  function rotuloMedicaoRelatorioCompleto(medicaoItem) {
+    if (!medicaoItem) return "";
+    const base = "Medição " + String(medicaoItem.numero ?? "").padStart(2, "0");
+    return medicaoItem.nome ? base + " — " + medicaoItem.nome : base;
+  }
+
+  async function gerarRelatorioCompletoContrato() {
+    if (!contratoIdContexto || gerandoRelatorioCompleto) return;
+
+    const contratoAtual = contratos.find((item) => Number(item.id) === contratoIdContexto);
+    const medicoesDoContrato = medicoes.filter((item) => Number(item.contrato_id) === contratoIdContexto);
+    if (medicoesDoContrato.length === 0) {
+      alert("Este contrato ainda não tem nenhuma medição cadastrada.");
+      return;
+    }
+
+    const confirmar = window.confirm(
+      `Gerar o relatório fotográfico completo do contrato ${contratoAtual?.numero || ""}, juntando as ${medicoesDoContrato.length} medição(ões) já cadastradas deste contrato, organizado por frente?`
+    );
+    if (!confirmar) return;
+
+    setGerandoRelatorioCompleto(true);
+    setProgressoRelatorioCompleto("Buscando as fotos de cada medição...");
+
+    try {
+      const idsMedicoes = medicoesDoContrato.map((item) => Number(item.id));
+      const { data: fotosSalvas, error: erroFotosSalvas } = await supabase
+        .from("relatorio_fotos")
+        .select("medicao_id, frente_id, drive_arquivo_id, nome_arquivo, legenda, ordem")
+        .in("medicao_id", idsMedicoes)
+        .order("ordem", { ascending: true });
+      if (erroFotosSalvas) throw erroFotosSalvas;
+      if (!fotosSalvas?.length) {
+        throw new Error("Nenhuma medição deste contrato tem fotos salvas para o relatório ainda.");
+      }
+
+      const fotosSemLegenda = fotosSalvas.filter((foto) => !foto.legenda?.trim());
+      if (fotosSemLegenda.length > 0) {
+        throw new Error(
+          `Preencha a legenda de cada foto salva antes de gerar o relatório completo.\n\nFaltam ${fotosSemLegenda.length} legenda(s), em uma ou mais medições.`
+        );
+      }
+
+      const frenteIds = [...new Set(fotosSalvas.map((foto) => Number(foto.frente_id)))];
+      const { data: frentesRelatorio, error: erroFrentesRelatorio } = await supabase
+        .from("frentes")
+        .select("id, nome, ordem, drive_pasta_id")
+        .in("id", frenteIds);
+      if (erroFrentesRelatorio) throw erroFrentesRelatorio;
+
+      const medicaoPorId = new Map(medicoesDoContrato.map((item) => [Number(item.id), item]));
+      const frentePorId = new Map((frentesRelatorio || []).map((frente) => [Number(frente.id), frente]));
+
+      const fotosCompletas = fotosSalvas
+        .slice()
+        .sort((a, b) => {
+          const medicaoA = medicaoPorId.get(Number(a.medicao_id));
+          const medicaoB = medicaoPorId.get(Number(b.medicao_id));
+          const diffNumero = (Number(medicaoA?.numero) || 0) - (Number(medicaoB?.numero) || 0);
+          if (diffNumero !== 0) return diffNumero;
+          return Number(a.ordem || 0) - Number(b.ordem || 0);
+        })
+        .map((foto) => {
+          const medicaoDaFoto = medicaoPorId.get(Number(foto.medicao_id));
+          const frenteDaFoto = frentePorId.get(Number(foto.frente_id));
+          const pastaId = String(frenteDaFoto?.drive_pasta_id || "");
+          if (!pastaId) {
+            throw new Error(`A frente "${frenteDaFoto?.nome || foto.frente_id}" não tem uma pasta Fotos configurada no Drive.`);
+          }
+          return {
+            ...foto,
+            medicaoNumero: Number(medicaoDaFoto?.numero) || 0,
+            medicaoLabel: rotuloMedicaoRelatorioCompleto(medicaoDaFoto),
+            _arquivoDrive: {
+              id: String(foto.drive_arquivo_id || ""),
+              _drive_pasta_id: pastaId,
+              _medicao: String(medicaoDaFoto?.numero || ""),
+              _tamanhoImagem: "original",
+            },
+          };
+        });
+
+      const { gerarRelatorioCompletoWord } = await import("../../utils/gerarRelatorioWord");
+      const arquivoWord = await gerarRelatorioCompletoWord({
+        contratoNumero: contratoAtual?.numero || contratoIdContexto,
+        contratoNome: contratoAtual?.nome || "",
+        frentes: frentesRelatorio || [],
+        fotos: fotosCompletas,
+        logo: LOGO_LA_FORTE,
+        simbolo: SIMBOLO_LA_FORTE,
+        carregarImagem: (foto) => carregarImagemPeloAppsScript(foto._arquivoDrive),
+        progresso: (atual, total) => setProgressoRelatorioCompleto(`Preparando foto ${atual} de ${total} para o relatório completo...`),
+      });
+
+      if (arquivoWord.size > 200 * 1024 * 1024) {
+        throw new Error("O relatório completo ficou maior que 200 MB. Isso costuma acontecer em contratos muito longos — avise para vermos como dividir (por período, por exemplo).");
+      }
+
+      setProgressoRelatorioCompleto("Preparando o download...");
+      const nomeArquivo = `contrato-${contratoAtual?.numero || contratoIdContexto}-relatorio-fotografico-completo.docx`;
+      const url = URL.createObjectURL(arquivoWord);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = nomeArquivo;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (erro) {
+      console.error("Erro ao gerar o relatório fotográfico completo do contrato:", erro);
+      alert(`Não foi possível gerar o relatório completo.\n\n${erro.message || ""}`);
+    } finally {
+      setGerandoRelatorioCompleto(false);
+      setProgressoRelatorioCompleto("");
+    }
+  }
   // Gera um relatório no padrão La Forte usando exclusivamente as fotos
   // persistidas em relatorio_fotos. A impressão do navegador salva em PDF.
   async function gerarRelatorioFotografico() {
@@ -1653,9 +1792,22 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
           <h1>Medições</h1>
         </div>
 
-        <button className="nova-medicao-btn" onClick={novaMedicao}>
-          + Nova Medição
-        </button>
+        <div className="medicoes-topo-acoes">
+          {contratoIdContexto && (
+            <button
+              type="button"
+              className="relatorio-completo-btn"
+              onClick={gerarRelatorioCompletoContrato}
+              disabled={gerandoRelatorioCompleto}
+              title="Junta as fotos de todas as medições já cadastradas deste contrato num só Word, organizado por frente — para quando o contrato é finalizado e o relatório fotográfico completo é solicitado."
+            >
+              {gerandoRelatorioCompleto ? (progressoRelatorioCompleto || "Gerando...") : "📘 Relatório fotográfico completo"}
+            </button>
+          )}
+          <button className="nova-medicao-btn" onClick={novaMedicao}>
+            + Nova Medição
+          </button>
+        </div>
       </div>
 
       {/* TABELA */}
