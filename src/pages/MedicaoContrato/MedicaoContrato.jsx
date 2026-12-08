@@ -535,28 +535,46 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     );
   }, [itens, termoBusca]);
 
-  // Agrupa os itens (já filtrados pela pesquisa) por seção, na ordem em que
-  // cada seção apareceu pela primeira vez, com subtotal de cada uma — igual
-  // à Planilha ATA do modelo da CASAN (ex.: "CANTEIRO DE OBRAS").
+  // Quebra o texto de `secao` de um item em uma lista de linhas de
+  // cabeçalho (uma por nível de categoria) — ver nota em
+  // 20261208000000_preencher_secao_itens_catalogo_casan.sql. Um item sem
+  // nada em `secao` não tem cabeçalho próprio: ele continua pertencendo à
+  // seção do item anterior (igual à planilha oficial da CASAN, que só
+  // repete o cabeçalho quando a categoria muda).
+  function linhasDeSecao(item) {
+    return String(item.secao || "")
+      .split("\n")
+      .map((linha) => linha.trim())
+      .filter(Boolean);
+  }
+
+  // Agrupa os itens (já filtrados pela pesquisa) em blocos SEQUENCIAIS: um
+  // bloco novo começa sempre que o item tem alguma linha de cabeçalho em
+  // `secao` (ele pode ter várias, ex.: "REFORMA E MANUTENÇÃO CIVIL" >
+  // "UNIDADES OPERACIONAIS AGGF/AMLN" > "CANTEIRO DE OBRAS" > "CONSTRUÇÃO
+  // DO CANTEIRO"); itens sem cabeçalho entram no bloco aberto mais
+  // recente. Isso é diferente de um simples "agrupar por nome igual" —
+  // ver a mesma nota acima — porque a planilha oficial não repete um
+  // cabeçalho que não mudou, então o mesmo texto de seção não pode ser
+  // usado como chave única.
   const gruposAta = useMemo(() => {
-    const porSecao = new Map();
-    const ordemDeAparicao = [];
+    const grupos = [];
+    let grupoAtual = null;
     itensFiltrados.forEach((item) => {
-      const nomeSecao = (item.secao || "Geral").trim() || "Geral";
-      if (!porSecao.has(nomeSecao)) {
-        porSecao.set(nomeSecao, []);
-        ordemDeAparicao.push(nomeSecao);
+      const linhasCabecalho = linhasDeSecao(item);
+      if (linhasCabecalho.length > 0 || !grupoAtual) {
+        grupoAtual = { linhasCabecalho, itens: [] };
+        grupos.push(grupoAtual);
       }
-      porSecao.get(nomeSecao).push(item);
+      grupoAtual.itens.push(item);
     });
-    return ordemDeAparicao.map((nomeSecao) => {
-      const itensDaSecao = porSecao.get(nomeSecao);
-      const subtotal = itensDaSecao.reduce(
+    return grupos.map((grupo) => ({
+      ...grupo,
+      subtotal: grupo.itens.reduce(
         (soma, item) => soma + (Number(item.quantidade_contratada) || 0) * (Number(item.valor_unitario) || 0),
         0
-      );
-      return { nome: nomeSecao, subtotal, itens: itensDaSecao };
-    });
+      ),
+    }));
   }, [itensFiltrados]);
 
   const itensCalculadosFiltrados = useMemo(() => {
@@ -567,25 +585,25 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     );
   }, [itensCalculados, termoBusca]);
 
-  // Mesmo agrupamento por seção, aplicado à planilha de cada medição —
-  // subtotal por seção das colunas de valor (acumulado e desta medição).
+  // Mesmo agrupamento sequencial por cabeçalho de seção (ver gruposAta
+  // acima), aplicado à planilha de cada medição — subtotal por bloco das
+  // colunas de valor (acumulado e desta medição).
   const gruposMedicao = useMemo(() => {
-    const porSecao = new Map();
-    const ordemDeAparicao = [];
+    const grupos = [];
+    let grupoAtual = null;
     itensCalculadosFiltrados.forEach((calc) => {
-      const nomeSecao = (calc.item.secao || "Geral").trim() || "Geral";
-      if (!porSecao.has(nomeSecao)) {
-        porSecao.set(nomeSecao, []);
-        ordemDeAparicao.push(nomeSecao);
+      const linhasCabecalho = linhasDeSecao(calc.item);
+      if (linhasCabecalho.length > 0 || !grupoAtual) {
+        grupoAtual = { linhasCabecalho, calculos: [] };
+        grupos.push(grupoAtual);
       }
-      porSecao.get(nomeSecao).push(calc);
+      grupoAtual.calculos.push(calc);
     });
-    return ordemDeAparicao.map((nomeSecao) => {
-      const calculosDaSecao = porSecao.get(nomeSecao);
-      const subtotalAcumulado = calculosDaSecao.reduce((soma, calc) => soma + calc.valorAcumuladoAtual, 0);
-      const subtotalMedicaoAtual = calculosDaSecao.reduce((soma, calc) => soma + calc.valorNestaMedicao, 0);
-      return { nome: nomeSecao, subtotalAcumulado, subtotalMedicaoAtual, calculos: calculosDaSecao };
-    });
+    return grupos.map((grupo) => ({
+      ...grupo,
+      subtotalAcumulado: grupo.calculos.reduce((soma, calc) => soma + calc.valorAcumuladoAtual, 0),
+      subtotalMedicaoAtual: grupo.calculos.reduce((soma, calc) => soma + calc.valorNestaMedicao, 0),
+    }));
   }, [itensCalculadosFiltrados]);
 
   // =====================================================
@@ -942,23 +960,52 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     }));
   }
 
-  // Cabeçalho oficial do "Boletim de Medição" da CASAN — mesmo texto fixo
-  // das duas planilhas de referência enviadas pelo usuário ("Med01_-
-  // _Ilha_Norte_-_1529.xls" e "Planilha_Casan.xls"), preenchido com os
-  // dados que já existem no app (Cidade e Contrato vêm do cadastro do
-  // contrato; Início/Término, da medição selecionada; a Empreiteira é
-  // sempre a própria La Forte Engenharia). Campos que só existem no
-  // controle interno da CASAN (Prefixo, Razão, NDO, Análise, No
-  // Terceiros) não têm de onde vir no app — ficam em branco, como células
-  // vazias do próprio modelo oficial, em vez de inventados.
+  // Cabeçalho oficial do "Boletim de Medição" da CASAN — conferido célula a
+  // célula nas planilhas de referência enviadas pelo usuário
+  // ("Med01_-_Ilha_Norte_-_1529.xls", "Planilha_Casan.xls" e outras
+  // medições reais de outros contratos): linhas 4 a 7 do arquivo original,
+  // nessa ordem exata —
+  //   Cidade : <cidade>          (branco)   <frente/obra>   (em branco,branco)  Parte da Obra:
+  //   (em branco)                Início:    <data>          Prefixo  Razão  Código  NDO  Análise  No Terceiros
+  //   Empreiteira:               (em branco,branco)   Término:  <data>  (em branco)  <razão=16>
+  //   (em branco)  LA FORTE ENGENHARIA (em branco)  EOC<nº>/<ano>  (em branco x3)  <NDO=nº medição>  <Análise=data>
+  //
+  // "Prefixo", "Código" e "No Terceiros" são controle interno da CASAN —
+  // não têm de onde vir no app, ficam em branco como no modelo oficial.
+  // "Razão" é uma constante (= 16) idêntica em todos os arquivos reais
+  // conferidos (não muda entre contratos nem medições — provavelmente um
+  // código interno fixo da CASAN para a La Forte, não um dado do
+  // contrato). "NDO" é o número da medição e "Análise" é a data final
+  // dela — mesmo padrão observado nos arquivos reais (NDO bate com o
+  // número da medição em todos eles).
   function obterCabecalhoBoletim() {
+    const anoContrato = (() => {
+      const anos = medicoes
+        .map((medicao) => interpretarData(medicao.data_inicio))
+        .filter(Boolean)
+        .map((data) => data.getUTCFullYear());
+      return anos.length > 0 ? Math.min(...anos) : new Date().getFullYear();
+    })();
+
     return {
       cidade: contratoSelecionado?.cidade || "",
       frenteObra: medicaoSelecionada?.nome || contratoSelecionado?.nome || "",
+      parteDaObra: "",
       empreiteira: "LA FORTE ENGENHARIA",
-      contrato: String(contratoSelecionado?.numero || ""),
+      contratoNumero: String(contratoSelecionado?.numero || ""),
+      contratoEoc: contratoSelecionado?.numero ? `EOC${contratoSelecionado.numero}/${anoContrato}` : "",
       inicio: medicaoSelecionada?.data_inicio ? formatarData(medicaoSelecionada.data_inicio) : "",
       termino: medicaoSelecionada?.data_fim ? formatarData(medicaoSelecionada.data_fim) : "",
+      prefixo: "",
+      razao: "16",
+      codigoAdmin: "",
+      ndo: medicaoSelecionada?.numero != null ? String(medicaoSelecionada.numero) : "",
+      analise: medicaoSelecionada?.data_fim
+        ? formatarData(medicaoSelecionada.data_fim)
+        : medicaoSelecionada?.data_inicio
+        ? formatarData(medicaoSelecionada.data_inicio)
+        : "",
+      noTerceiros: "",
     };
   }
 
@@ -984,16 +1031,25 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       const dataGeracao = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date());
       const cabecalho = obterCabecalhoBoletim();
 
-      // Estrutura de 11 colunas do boletim oficial da CASAN, confirmada nas
-      // planilhas de referência enviadas pelo usuário: Previsto (Quant. e
-      // Custo), Realização no Período (Quant. e Custo) e Quantidade
-      // Acumulada (Anterior e Atual) + Custo Acumulado — não tem coluna de
+      // Estrutura de 11 colunas do boletim oficial da CASAN, conferida
+      // célula a célula nas planilhas de referência (coluna A a K):
+      // Código / Serviços / Un. / Preço Unitário / Previsto (Quant. e
+      // Custo) / Realização no Período (Quant. e Custo) / Quant.
+      // Acumulada (Anterior e Atual) / Custo Acumulado — sem coluna de
       // "% executado" (isso é só da tela de edição do app).
-      const tabelasSecoes = gruposMedicao
-        .map((grupo) => {
-          const linhasItens = grupo.calculos
-            .map(
-              (calc) => `<tr>
+      //
+      // As categorias (ex.: "CANTEIRO DE OBRAS") entram como linhas de
+      // cabeçalho dentro da MESMA tabela, intercaladas com os itens, na
+      // ordem exata em que aparecem no arquivo oficial — não como
+      // subtítulos de tabelas separadas, e sem subtotal por seção (o
+      // arquivo oficial não soma por categoria, só o total geral no fim).
+      const linhasTabela = gruposMedicao
+        .flatMap((grupo) => [
+          ...grupo.linhasCabecalho.map(
+            (linha) => `<tr class="cabecalho-secao"><th colspan="11">${escapar(linha)}</th></tr>`
+          ),
+          ...grupo.calculos.map(
+            (calc) => `<tr>
                 <td>${escapar(calc.item.codigo || "—")}</td>
                 <td>${escapar(calc.item.descricao)}</td>
                 <td class="num">${escapar(calc.item.unidade || "—")}</td>
@@ -1006,24 +1062,37 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                 <td class="num">${escapar(formatarNumero(calc.acumuladaAtual, 4))}</td>
                 <td class="num">${escapar(formatarMoeda(calc.valorAcumuladoAtual))}</td>
               </tr>`
-            )
-            .join("");
-          return `<table class="tabela-secao">
-            <thead>
-              <tr class="cabecalho-secao"><th colspan="11">${escapar(grupo.nome)}</th></tr>
-              <tr>
-                <th rowspan="2">Código</th><th rowspan="2">Serviços</th><th rowspan="2">Un.</th><th rowspan="2">Preço<br/>Unitário</th>
-                <th colspan="2">Previsto</th><th colspan="2">Realização no Período</th><th colspan="2">Quant. Acumulada</th><th rowspan="2">Custo<br/>Acumulado</th>
-              </tr>
-              <tr>
-                <th>Quant.</th><th>Custo</th><th>Quant.</th><th>Custo</th><th>Anterior</th><th>Atual</th>
-              </tr>
-            </thead>
-            <tbody>${linhasItens}</tbody>
-            <tfoot><tr class="subtotal-secao"><td colspan="10">Subtotal — ${escapar(grupo.nome)}</td><td class="num">${escapar(formatarMoeda(grupo.subtotalAcumulado))}</td></tr></tfoot>
-          </table>`;
-        })
+          ),
+        ])
         .join("");
+
+      const tabelaPrincipal = `<table class="tabela-secao">
+        <thead>
+          <tr>
+            <th rowspan="2">Código</th><th rowspan="2">Serviços</th><th rowspan="2">Un.</th><th rowspan="2">Preço<br/>Unitário</th>
+            <th colspan="2">Previsto</th><th colspan="2">Realização no Período</th><th colspan="2">Quant. Acumulada</th><th rowspan="2">Custo<br/>Acumulado</th>
+          </tr>
+          <tr>
+            <th>Quant.</th><th>Custo</th><th>Quant.</th><th>Custo</th><th>Anterior</th><th>Atual</th>
+          </tr>
+        </thead>
+        <tbody>${linhasTabela}</tbody>
+        <tfoot>
+          <tr class="subtotal-secao">
+            <td colspan="5">TOTAL PREVISTO DA ATA:</td>
+            <td class="num">${escapar(formatarMoeda(totalOrcamento))}</td>
+            <td></td>
+            <td class="num">${escapar(formatarMoeda(totalMedicaoAtual))}</td>
+            <td colspan="2"></td>
+            <td class="num">${escapar(formatarMoeda(totalAcumuladoAtual))}</td>
+          </tr>
+          ${
+            valorContrato != null
+              ? `<tr class="subtotal-secao"><td colspan="4">Contrato Retirada da ATA (R$):</td><td class="num">${escapar(formatarMoeda(valorContrato))}</td><td colspan="6"></td></tr>`
+              : ""
+          }
+        </tfoot>
+      </table>`;
 
       const tabelasMemorial = memorial
         .map((bloco) => {
@@ -1082,13 +1151,32 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
           <p class="subtitulo">DIRETORIA DE EXPANSÃO / GERÊNCIA DE CONSTRUÇÃO / DIVISÃO DE PROGRAMAÇÃO E CONTROLE</p>
           <table class="tabela-cabecalho-boletim">
             <tbody>
-              <tr><td><strong>Cidade:</strong> ${escapar(cabecalho.cidade) || "—"}</td><td><strong>Frente/Obra:</strong> ${escapar(cabecalho.frenteObra) || "—"}</td><td><strong>Contrato:</strong> ${escapar(cabecalho.contrato) || "—"}</td></tr>
-              <tr><td><strong>Empreiteira:</strong> ${escapar(cabecalho.empreiteira)}</td><td><strong>Início:</strong> ${escapar(cabecalho.inicio) || "—"}</td><td><strong>Término:</strong> ${escapar(cabecalho.termino) || "—"}</td></tr>
+              <tr>
+                <td><strong>Cidade :</strong> ${escapar(cabecalho.cidade) || "—"}</td><td></td>
+                <td>${escapar(cabecalho.frenteObra) || "—"}</td><td></td><td></td>
+                <td><strong>Parte da Obra:</strong></td>
+              </tr>
+              <tr>
+                <td></td><td></td><td></td>
+                <td><strong>Início:</strong> ${escapar(cabecalho.inicio) || "—"}</td>
+                <td><strong>Prefixo</strong></td><td><strong>Razão</strong></td><td><strong>Código</strong></td>
+                <td><strong>NDO</strong></td><td><strong>Análise</strong></td><td><strong>No Terceiros</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Empreiteira:</strong></td><td></td><td></td>
+                <td><strong>Término:</strong> ${escapar(cabecalho.termino) || "—"}</td>
+                <td></td><td>${escapar(cabecalho.razao)}</td>
+              </tr>
+              <tr>
+                <td></td><td>${escapar(cabecalho.empreiteira)}</td><td></td>
+                <td>${escapar(cabecalho.contratoEoc)}</td>
+                <td></td><td></td><td></td>
+                <td>${escapar(cabecalho.ndo)}</td><td>${escapar(cabecalho.analise)}</td>
+              </tr>
             </tbody>
           </table>
           <p class="info-contrato">${tituloMedicao} — gerado em ${escapar(dataGeracao)}</p>
-          ${tabelasSecoes}
-          <table class="tabela-secao"><tfoot><tr class="subtotal-secao"><td colspan="10" style="width:80%">TOTAL GERAL (Custo Acumulado)</td><td class="num">${escapar(formatarMoeda(totalAcumuladoAtual))}</td></tr><tr class="subtotal-secao"><td colspan="10">Valor desta medição</td><td class="num">${escapar(formatarMoeda(totalMedicaoAtual))}</td></tr></tfoot></table>
+          ${tabelaPrincipal}
           ${memorial.length > 0 ? `<h2>MEMORIAL DE CÁLCULO</h2>${tabelasMemorial}` : ""}
         </section>
       </body></html>`;
@@ -1115,16 +1203,19 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       const memorial = await buscarMemorialParaExportar(medicaoSelecionada.id);
       const cabecalho = obterCabecalhoBoletim();
 
-      // Mesma estrutura de 11 colunas do boletim oficial da CASAN (ver
-      // exportarMedicaoPdf) — Previsto, Realização no Período e Quantidade
-      // Acumulada como três pares de colunas distintos, sem "% executado".
+      // Mesma estrutura de 11 colunas do boletim oficial da CASAN (A a K —
+      // ver exportarMedicaoPdf), com o cabeçalho (linhas 4 a 7 do arquivo
+      // original) e as categorias intercaladas com os itens, na ordem
+      // exata em que aparecem no arquivo oficial, sem subtotal por seção.
       const linhas = [
         ["BOLETIM DE MEDIÇÃO"],
         ["COMPANHIA CATARINENSE DE ÁGUAS E SANEAMENTO"],
         ["DIRETORIA DE EXPANSÃO / GERÊNCIA DE CONSTRUÇÃO / DIVISÃO DE PROGRAMAÇÃO E CONTROLE"],
         [],
-        ["Cidade:", cabecalho.cidade, "", "Frente/Obra:", cabecalho.frenteObra, "", "Contrato:", cabecalho.contrato],
-        ["Empreiteira:", cabecalho.empreiteira, "", "Início:", cabecalho.inicio, "", "Término:", cabecalho.termino],
+        ["Cidade :", cabecalho.cidade, "", cabecalho.frenteObra, "", "", "Parte da Obra:"],
+        ["", "", "", "Início:", cabecalho.inicio, "Prefixo", "Razão", "Código", "NDO", "Análise", "No Terceiros"],
+        ["Empreiteira:", "", "", "Término:", cabecalho.termino, "", cabecalho.razao],
+        ["", cabecalho.empreiteira, "", cabecalho.contratoEoc, "", "", "", cabecalho.ndo, cabecalho.analise],
         [],
         [rotuloMedicao(medicaoSelecionada)],
         [],
@@ -1144,7 +1235,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       ];
 
       gruposMedicao.forEach((grupo) => {
-        linhas.push([grupo.nome]);
+        grupo.linhasCabecalho.forEach((linha) => linhas.push([linha]));
         grupo.calculos.forEach((calc) => {
           linhas.push([
             calc.item.codigo || "",
@@ -1160,12 +1251,24 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
             paraCsvNumero(calc.valorAcumuladoAtual),
           ]);
         });
-        linhas.push(["", "Subtotal — " + grupo.nome, "", "", "", "", "", "", "", "", paraCsvNumero(grupo.subtotalAcumulado)]);
       });
 
-      linhas.push([]);
-      linhas.push(["", "TOTAL GERAL (Custo Acumulado)", "", "", "", "", "", "", "", "", paraCsvNumero(totalAcumuladoAtual)]);
-      linhas.push(["", "Valor desta medição", "", "", "", "", "", "", "", "", paraCsvNumero(totalMedicaoAtual)]);
+      linhas.push([
+        "TOTAL PREVISTO DA ATA:",
+        "",
+        "",
+        "",
+        "",
+        paraCsvNumero(totalOrcamento),
+        "",
+        paraCsvNumero(totalMedicaoAtual),
+        "",
+        "",
+        paraCsvNumero(totalAcumuladoAtual),
+      ]);
+      if (valorContrato != null) {
+        linhas.push(["", "", "", "", "Contrato Retirada da ATA (R$):", paraCsvNumero(valorContrato)]);
+      }
 
       if (memorial.length > 0) {
         linhas.push([]);
@@ -1363,11 +1466,13 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                       </th>
                     </tr>
                   </thead>
-                  {gruposAta.map((grupo) => (
-                    <tbody key={grupo.nome}>
-                      <tr className="medicao-contrato-secao-cabecalho">
-                        <td colSpan="7">{grupo.nome}</td>
-                      </tr>
+                  {gruposAta.map((grupo, indiceGrupo) => (
+                    <tbody key={indiceGrupo}>
+                      {grupo.linhasCabecalho.map((linha, indiceLinha) => (
+                        <tr key={indiceLinha} className="medicao-contrato-secao-cabecalho">
+                          <td colSpan="7">{linha}</td>
+                        </tr>
+                      ))}
                       {grupo.itens.map((item) =>
                         editandoItemId === item.id ? (
                           <tr key={item.id} className="medicao-contrato-linha-edicao">
@@ -1464,7 +1569,9 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                         )
                       )}
                       <tr className="medicao-contrato-secao-subtotal">
-                        <td colSpan="5">Subtotal — {grupo.nome}</td>
+                        <td colSpan="5">
+                          Subtotal{grupo.linhasCabecalho.length > 0 ? " — " + grupo.linhasCabecalho.join(" / ") : ""}
+                        </td>
                         <td className="medicao-contrato-valor">
                           <strong>{formatarMoeda(grupo.subtotal)}</strong>
                         </td>
@@ -1677,11 +1784,13 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                             <th scope="col">Valor desta medição</th>
                           </tr>
                         </thead>
-                        {gruposMedicao.map((grupo) => (
-                          <tbody key={grupo.nome}>
-                            <tr className="medicao-contrato-secao-cabecalho">
-                              <td colSpan="8">{grupo.nome}</td>
-                            </tr>
+                        {gruposMedicao.map((grupo, indiceGrupo) => (
+                          <tbody key={indiceGrupo}>
+                            {grupo.linhasCabecalho.map((linha, indiceLinha) => (
+                              <tr key={indiceLinha} className="medicao-contrato-secao-cabecalho">
+                                <td colSpan="8">{linha}</td>
+                              </tr>
+                            ))}
                             {grupo.calculos.map((calc) => (
                               <tr key={calc.item.id}>
                                 <td data-label="Código" className="medicao-contrato-codigo-celula">
@@ -1720,7 +1829,9 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                               </tr>
                             ))}
                             <tr className="medicao-contrato-secao-subtotal">
-                              <td colSpan="5">Subtotal — {grupo.nome}</td>
+                              <td colSpan="5">
+                                Subtotal{grupo.linhasCabecalho.length > 0 ? " — " + grupo.linhasCabecalho.join(" / ") : ""}
+                              </td>
                               <td className="medicao-contrato-valor">
                                 <strong>{formatarMoeda(grupo.subtotalAcumulado)}</strong>
                               </td>
