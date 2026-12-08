@@ -65,18 +65,6 @@ const SECOES_SUGERIDAS = [
   "LIMPEZA E DESMOBILIZAÇÃO",
 ];
 
-// Formata um número para CSV no padrão pt-BR (vírgula decimal) — mesmo
-// utilitário já usado em Orçamentos para exportar Excel sem precisar de
-// nenhuma biblioteca nova.
-function paraCsvNumero(valor, casas = 2) {
-  return (Number(valor) || 0).toFixed(casas).replace(".", ",");
-}
-
-function paraCsvCampo(valor) {
-  const texto = String(valor ?? "");
-  return /[;"\n]/.test(texto) ? '"' + texto.replace(/"/g, '""') + '"' : texto;
-}
-
 function dataLocalHoje() {
   const hoje = new Date();
   const ano = hoje.getFullYear();
@@ -541,11 +529,19 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   // nada em `secao` não tem cabeçalho próprio: ele continua pertencendo à
   // seção do item anterior (igual à planilha oficial da CASAN, que só
   // repete o cabeçalho quando a categoria muda).
+  // Cada linha pode vir marcada com "**texto**" quando ela é NEGRITO na
+  // planilha oficial da CASAN (migração 20261208020000 — conferido célula a
+  // célula que o negrito não segue um padrão de profundidade: duas linhas
+  // de um mesmo item podem ser negrito e as duas seguintes não).
   function linhasDeSecao(item) {
     return String(item.secao || "")
       .split("\n")
       .map((linha) => linha.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .map((linha) => {
+        const negrito = linha.startsWith("**") && linha.endsWith("**") && linha.length > 4;
+        return { texto: negrito ? linha.slice(2, -2).trim() : linha, negrito };
+      });
   }
 
   // Agrupa os itens (já filtrados pela pesquisa) em blocos SEQUENCIAIS: um
@@ -996,6 +992,12 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       contratoEoc: contratoSelecionado?.numero ? `EOC${contratoSelecionado.numero}/${anoContrato}` : "",
       inicio: medicaoSelecionada?.data_inicio ? formatarData(medicaoSelecionada.data_inicio) : "",
       termino: medicaoSelecionada?.data_fim ? formatarData(medicaoSelecionada.data_fim) : "",
+      // Versões em Date (em vez de texto já formatado) só para a exportação
+      // em Excel, que grava datas de verdade nas células (com formato de
+      // número dd/mm/aa), igual ao arquivo oficial — a exportação em PDF e
+      // a tela continuam usando os campos de texto acima.
+      inicioData: interpretarData(medicaoSelecionada?.data_inicio),
+      terminoData: interpretarData(medicaoSelecionada?.data_fim),
       prefixo: "",
       razao: "16",
       codigoAdmin: "",
@@ -1005,6 +1007,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         : medicaoSelecionada?.data_inicio
         ? formatarData(medicaoSelecionada.data_inicio)
         : "",
+      analiseData: interpretarData(medicaoSelecionada?.data_fim) || interpretarData(medicaoSelecionada?.data_inicio),
       noTerceiros: "",
     };
   }
@@ -1046,7 +1049,10 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       const linhasTabela = gruposMedicao
         .flatMap((grupo) => [
           ...grupo.linhasCabecalho.map(
-            (linha) => `<tr class="cabecalho-secao"><th colspan="11">${escapar(linha)}</th></tr>`
+            (linha) =>
+              `<tr class="cabecalho-secao"><th colspan="11" style="font-weight:${
+                linha.negrito ? 700 : 400
+              }">${escapar(linha.texto)}</th></tr>`
           ),
           ...grupo.calculos.map(
             (calc) => `<tr>
@@ -1203,99 +1209,283 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       const memorial = await buscarMemorialParaExportar(medicaoSelecionada.id);
       const cabecalho = obterCabecalhoBoletim();
 
-      // Mesma estrutura de 11 colunas do boletim oficial da CASAN (A a K —
-      // ver exportarMedicaoPdf), com o cabeçalho (linhas 4 a 7 do arquivo
-      // original) e as categorias intercaladas com os itens, na ordem
-      // exata em que aparecem no arquivo oficial, sem subtotal por seção.
-      const linhas = [
-        ["BOLETIM DE MEDIÇÃO"],
-        ["COMPANHIA CATARINENSE DE ÁGUAS E SANEAMENTO"],
-        ["DIRETORIA DE EXPANSÃO / GERÊNCIA DE CONSTRUÇÃO / DIVISÃO DE PROGRAMAÇÃO E CONTROLE"],
-        [],
-        ["Cidade :", cabecalho.cidade, "", cabecalho.frenteObra, "", "", "Parte da Obra:"],
-        ["", "", "", "Início:", cabecalho.inicio, "Prefixo", "Razão", "Código", "NDO", "Análise", "No Terceiros"],
-        ["Empreiteira:", "", "", "Término:", cabecalho.termino, "", cabecalho.razao],
-        ["", cabecalho.empreiteira, "", cabecalho.contratoEoc, "", "", "", cabecalho.ndo, cabecalho.analise],
-        [],
-        [rotuloMedicao(medicaoSelecionada)],
-        [],
-        [
-          "Código",
-          "Serviços",
-          "Unidade",
-          "Preço Unitário",
-          "Previsto Quant.",
-          "Previsto Custo",
-          "Realização no Período Quant.",
-          "Realização no Período Custo",
-          "Quant. Acumulada Anterior",
-          "Quant. Acumulada Atual",
-          "Custo Acumulado",
-        ],
+      // Gera um .xlsx de verdade (com fonte, negrito, bordas, cor de fundo e
+      // largura de coluna reais) em vez de um .csv — um .csv não tem como
+      // carregar NENHUMA formatação, e foi exatamente por isso que o
+      // arquivo exportado nunca batia visualmente com o da CASAN (pedido do
+      // usuário em 08/12/2026: "a formatação tem que ser a mesma"). Todo o
+      // layout abaixo (linhas, mesclagens, fontes, bordas, cor) foi
+      // conferido célula a célula nos arquivos reais ("Planilha_Casan.xls" /
+      // "Med01_-_Ilha_Norte_-_1529.xls") usando openpyxl/xlrd.
+      const ExcelJS = (await import("exceljs")).default;
+      const workbook = new ExcelJS.Workbook();
+      const planilha = workbook.addWorksheet("Medição", {
+        pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+        views: [{ state: "frozen", ySplit: 9 }],
+      });
+
+      planilha.columns = [
+        { width: 9 }, // A Código
+        { width: 58 }, // B Serviços
+        { width: 5 }, // C Unidade
+        { width: 10 }, // D Preço Unitário
+        { width: 9 }, // E Previsto Quant.
+        { width: 12 }, // F Previsto Custo
+        { width: 11 }, // G Realização Quant.
+        { width: 12 }, // H Realização Custo
+        { width: 9 }, // I Quant. Acum. Anterior
+        { width: 9 }, // J Quant. Acum. Atual
+        { width: 12 }, // K Custo Acumulado
       ];
 
+      const FONTE_TITULO = { name: "Times New Roman", size: 11, bold: true, color: { argb: "FF808080" } };
+      const FONTE_ADMIN = { name: "Times New Roman", size: 9 };
+      const FONTE_ADMIN_NEGRITO = { name: "Times New Roman", size: 9, bold: true };
+      const FONTE_TABELA = { name: "Times New Roman", size: 8 };
+      const FILL_ADMIN = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFCC" } };
+      const FORMATO_NUMERO = "#,##0.00";
+      const FORMATO_DATA = "dd/mm/yy";
+      const bordaCompleta = (estilo) => ({ top: { style: estilo }, left: { style: estilo }, bottom: { style: estilo }, right: { style: estilo } });
+
+      function aplicarEmFaixa(linha, colInicio, colFim, propriedades) {
+        for (let col = colInicio; col <= colFim; col += 1) {
+          Object.assign(planilha.getCell(linha, col), propriedades);
+        }
+      }
+
+      // Linhas 1-3: título (negrito cinza, igual ao original; mescla A:K em
+      // cada linha para o texto não ficar cortado pela coluna A estreita).
+      [
+        "BOLETIM DE MEDIÇÃO",
+        "COMPANHIA CATARINENSE DE ÁGUAS E SANEAMENTO",
+        "DIRETORIA DE EXPANSÃO / GERÊNCIA DE CONSTRUÇÃO / DIVISÃO DE PROGRAMAÇÃO E CONTROLE",
+      ].forEach((texto, indice) => {
+        const numeroLinha = indice + 1;
+        planilha.mergeCells(numeroLinha, 1, numeroLinha, 11);
+        const celula = planilha.getCell(numeroLinha, 1);
+        celula.value = texto;
+        celula.font = FONTE_TITULO;
+      });
+
+      // Linhas 4-7: bloco administrativo (fundo amarelo-claro FFFFCC e
+      // borda fina em todo o bloco, igual ao original).
+      aplicarEmFaixa(4, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
+      aplicarEmFaixa(5, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
+      aplicarEmFaixa(6, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
+      aplicarEmFaixa(7, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
+
+      planilha.mergeCells(4, 2, 5, 2); // B4:B5 — cidade
+      planilha.mergeCells(4, 4, 4, 6); // D4:F4 — frente/obra
+      planilha.mergeCells(7, 10, 7, 11); // J7:K7 — análise
+
+      planilha.getCell(4, 1).value = "Cidade :";
+      planilha.getCell(4, 2).value = cabecalho.cidade;
+      planilha.getCell(4, 2).alignment = { horizontal: "center", vertical: "bottom", wrapText: true };
+      planilha.getCell(4, 4).value = cabecalho.frenteObra;
+      planilha.getCell(4, 4).alignment = { horizontal: "center", vertical: "bottom" };
+      planilha.getCell(4, 7).value = "Parte da Obra:";
+
+      planilha.getCell(5, 4).value = "Início:";
+      planilha.getCell(5, 5).value = cabecalho.inicioData || "";
+      if (cabecalho.inicioData) planilha.getCell(5, 5).numFmt = FORMATO_DATA;
+      ["Prefixo", "Razão", "Código", "NDO", "Análise", "No Terceiros"].forEach((texto, indice) => {
+        const celula = planilha.getCell(5, 6 + indice);
+        celula.value = texto;
+        celula.alignment = { horizontal: "center", vertical: "bottom" };
+      });
+
+      planilha.getCell(6, 1).value = "Empreiteira:";
+      planilha.getCell(6, 1).font = FONTE_ADMIN_NEGRITO;
+      planilha.getCell(6, 4).value = "Término:";
+      planilha.getCell(6, 5).value = cabecalho.terminoData || "";
+      if (cabecalho.terminoData) planilha.getCell(6, 5).numFmt = FORMATO_DATA;
+      planilha.getCell(6, 7).value = Number(cabecalho.razao) || cabecalho.razao;
+      planilha.getCell(6, 7).alignment = { horizontal: "center", vertical: "bottom" };
+
+      planilha.getCell(7, 2).value = cabecalho.empreiteira;
+      planilha.getCell(7, 4).value = cabecalho.contratoEoc;
+      if (cabecalho.ndo) planilha.getCell(7, 9).value = Number(cabecalho.ndo) || cabecalho.ndo;
+      planilha.getCell(7, 9).alignment = { horizontal: "center", vertical: "bottom" };
+      if (cabecalho.analiseData) {
+        planilha.getCell(7, 10).value = cabecalho.analiseData;
+        planilha.getCell(7, 10).numFmt = "[$-416]mmmm\\-yy;@";
+      }
+      planilha.getCell(7, 10).alignment = { horizontal: "center", vertical: "bottom" };
+
+      for (let linha = 4; linha <= 7; linha += 1) {
+        for (let col = 1; col <= 11; col += 1) {
+          const celula = planilha.getCell(linha, col);
+          if (!celula.font) celula.font = FONTE_ADMIN;
+        }
+      }
+
+      // Linhas 8-9: cabeçalho de colunas em 2 linhas — igual ao arquivo
+      // oficial, as colunas A (Código), C (Unidade) e B na linha 8 ficam
+      // EM BRANCO (só "SERVIÇOS" aparece, na linha 9); não é omissão.
+      planilha.mergeCells(8, 5, 8, 6); // E8:F8 — Previsto
+      planilha.mergeCells(8, 7, 8, 8); // G8:H8 — Realização no Período
+      planilha.mergeCells(8, 9, 8, 10); // I8:J8 — Quant. Acumulada
+      planilha.getCell(8, 4).value = "Preço";
+      planilha.getCell(8, 5).value = "Previsto";
+      planilha.getCell(8, 7).value = "Realização no Período";
+      planilha.getCell(8, 9).value = "Quant. Acumulada";
+      planilha.getCell(8, 11).value = "Custo";
+
+      planilha.getCell(9, 2).value = "SERVIÇOS";
+      planilha.getCell(9, 4).value = "Unitário";
+      planilha.getCell(9, 5).value = "Quant.";
+      planilha.getCell(9, 6).value = "Custo";
+      planilha.getCell(9, 7).value = "Quant.";
+      planilha.getCell(9, 8).value = "Custo";
+      planilha.getCell(9, 9).value = "Anterior";
+      planilha.getCell(9, 10).value = "Atual";
+      planilha.getCell(9, 11).value = "Acumulado";
+
+      for (let linha = 8; linha <= 9; linha += 1) {
+        for (let col = 1; col <= 11; col += 1) {
+          const celula = planilha.getCell(linha, col);
+          celula.font = FONTE_ADMIN;
+          celula.alignment = { horizontal: col === 2 ? "center" : "center", vertical: "bottom", wrapText: true };
+          celula.border = bordaCompleta("hair");
+        }
+      }
+
+      planilha.getRow(10).height = 3; // linha-separador bem fina, igual ao original
+
+      // Linhas 11+: categorias intercaladas com os itens, na ordem exata em
+      // que aparecem no arquivo oficial, cada uma com borda fina completa
+      // (igual à tabela de itens do arquivo original) — sem subtotal por
+      // categoria (o arquivo oficial não soma por seção, só o total geral).
+      let linhaAtual = 11;
       gruposMedicao.forEach((grupo) => {
-        grupo.linhasCabecalho.forEach((linha) => linhas.push([linha]));
+        grupo.linhasCabecalho.forEach((linha) => {
+          planilha.mergeCells(linhaAtual, 2, linhaAtual, 11);
+          const celula = planilha.getCell(linhaAtual, 2);
+          celula.value = linha.texto;
+          celula.font = linha.negrito ? { ...FONTE_TABELA, bold: true } : FONTE_TABELA;
+          celula.alignment = { horizontal: "left", vertical: "top", wrapText: true };
+          aplicarEmFaixa(linhaAtual, 1, 11, { border: bordaCompleta("thin") });
+          linhaAtual += 1;
+        });
+
         grupo.calculos.forEach((calc) => {
-          linhas.push([
-            calc.item.codigo || "",
-            calc.item.descricao,
-            calc.item.unidade || "",
-            paraCsvNumero(calc.item.valor_unitario),
-            paraCsvNumero(calc.item.quantidade_contratada, 4),
-            paraCsvNumero(calc.valorTotalItem),
-            paraCsvNumero(calc.quantidadeNestaMedicao, 4),
-            paraCsvNumero(calc.valorNestaMedicao),
-            paraCsvNumero(calc.acumuladaAnterior, 4),
-            paraCsvNumero(calc.acumuladaAtual, 4),
-            paraCsvNumero(calc.valorAcumuladoAtual),
-          ]);
+          const linhaPlanilha = planilha.getRow(linhaAtual);
+          linhaPlanilha.getCell(1).value = calc.item.codigo || "";
+          linhaPlanilha.getCell(2).value = calc.item.descricao;
+          linhaPlanilha.getCell(3).value = calc.item.unidade || "";
+          linhaPlanilha.getCell(4).value = Number(calc.item.valor_unitario) || 0;
+          linhaPlanilha.getCell(5).value = Number(calc.item.quantidade_contratada) || 0;
+          linhaPlanilha.getCell(6).value = Number(calc.valorTotalItem) || 0;
+          linhaPlanilha.getCell(7).value = Number(calc.quantidadeNestaMedicao) || 0;
+          linhaPlanilha.getCell(8).value = Number(calc.valorNestaMedicao) || 0;
+          linhaPlanilha.getCell(9).value = Number(calc.acumuladaAnterior) || 0;
+          linhaPlanilha.getCell(10).value = Number(calc.acumuladaAtual) || 0;
+          linhaPlanilha.getCell(11).value = Number(calc.valorAcumuladoAtual) || 0;
+
+          for (let col = 1; col <= 11; col += 1) {
+            const celula = linhaPlanilha.getCell(col);
+            celula.font = FONTE_TABELA;
+            celula.border = bordaCompleta("thin");
+            celula.alignment = col === 2 ? { horizontal: "left", vertical: "top", wrapText: true } : { horizontal: col === 1 || col === 3 ? "center" : "right", vertical: "bottom", wrapText: true };
+            if (col >= 4) celula.numFmt = FORMATO_NUMERO;
+          }
+          linhaAtual += 1;
         });
       });
 
-      linhas.push([
-        "TOTAL PREVISTO DA ATA:",
-        "",
-        "",
-        "",
-        "",
-        paraCsvNumero(totalOrcamento),
-        "",
-        paraCsvNumero(totalMedicaoAtual),
-        "",
-        "",
-        paraCsvNumero(totalAcumuladoAtual),
-      ]);
+      // Totais finais — igual ao rodapé do arquivo oficial.
+      const linhaTotal = planilha.getRow(linhaAtual);
+      planilha.mergeCells(linhaAtual, 1, linhaAtual, 5);
+      linhaTotal.getCell(1).value = "TOTAL PREVISTO DA ATA:";
+      linhaTotal.getCell(1).font = { ...FONTE_TABELA, bold: true };
+      linhaTotal.getCell(6).value = Number(totalOrcamento) || 0;
+      linhaTotal.getCell(8).value = Number(totalMedicaoAtual) || 0;
+      linhaTotal.getCell(11).value = Number(totalAcumuladoAtual) || 0;
+      [6, 8, 11].forEach((col) => {
+        linhaTotal.getCell(col).font = { ...FONTE_TABELA, bold: true };
+        linhaTotal.getCell(col).numFmt = FORMATO_NUMERO;
+        linhaTotal.getCell(col).alignment = { horizontal: "right" };
+      });
+      aplicarEmFaixa(linhaAtual, 1, 11, { border: { top: { style: "thin" }, bottom: { style: "double" } } });
+      linhaAtual += 1;
+
       if (valorContrato != null) {
-        linhas.push(["", "", "", "", "Contrato Retirada da ATA (R$):", paraCsvNumero(valorContrato)]);
+        const linhaContrato = planilha.getRow(linhaAtual);
+        planilha.mergeCells(linhaAtual, 1, linhaAtual, 4);
+        linhaContrato.getCell(1).value = "Contrato Retirada da ATA (R$):";
+        linhaContrato.getCell(1).font = { ...FONTE_TABELA, bold: true };
+        linhaContrato.getCell(5).value = Number(valorContrato) || 0;
+        linhaContrato.getCell(5).font = { ...FONTE_TABELA, bold: true };
+        linhaContrato.getCell(5).numFmt = FORMATO_NUMERO;
+        linhaAtual += 1;
       }
 
+      // Memorial de cálculo — informação própria do app (não faz parte do
+      // arquivo oficial da CASAN), mantida como seção adicional ao final.
       if (memorial.length > 0) {
-        linhas.push([]);
-        linhas.push(["MEMORIAL DE CÁLCULO"]);
+        linhaAtual += 1;
+        planilha.getCell(linhaAtual, 1).value = "MEMORIAL DE CÁLCULO";
+        planilha.getCell(linhaAtual, 1).font = { name: "Times New Roman", size: 11, bold: true };
+        linhaAtual += 1;
+
         memorial.forEach((bloco) => {
-          linhas.push([]);
-          linhas.push([bloco.titulo || "Bloco"]);
-          linhas.push(["Item", ...bloco.colunas]);
-          bloco.linhas.forEach((linha) => {
-            linhas.push([linha.rotulo, ...linha.valores.map((valor) => (valor != null ? paraCsvNumero(valor, 4) : ""))]);
+          linhaAtual += 1;
+          planilha.getCell(linhaAtual, 1).value = bloco.titulo || "Bloco";
+          planilha.getCell(linhaAtual, 1).font = { ...FONTE_TABELA, bold: true };
+          linhaAtual += 1;
+
+          const linhaCabecalhoBloco = planilha.getRow(linhaAtual);
+          linhaCabecalhoBloco.getCell(1).value = "Item";
+          bloco.colunas.forEach((coluna, indice) => {
+            linhaCabecalhoBloco.getCell(2 + indice).value = coluna;
           });
+          for (let col = 1; col <= bloco.colunas.length + 1; col += 1) {
+            linhaCabecalhoBloco.getCell(col).font = { ...FONTE_TABELA, bold: true };
+          }
+          linhaAtual += 1;
+
+          bloco.linhas.forEach((linha) => {
+            const linhaPlanilha = planilha.getRow(linhaAtual);
+            linhaPlanilha.getCell(1).value = linha.rotulo;
+            linhaPlanilha.getCell(1).font = FONTE_TABELA;
+            linha.valores.forEach((valor, indice) => {
+              const celula = linhaPlanilha.getCell(2 + indice);
+              celula.font = FONTE_TABELA;
+              if (valor != null) {
+                celula.value = Number(valor) || 0;
+                celula.numFmt = "#,##0.0000";
+              }
+            });
+            linhaAtual += 1;
+          });
+
           if (bloco.colunas.length > 0) {
             const somaColunas = bloco.colunas.map((_, indice) =>
               bloco.linhas.reduce((soma, linha) => soma + (Number(linha.valores[indice]) || 0), 0)
             );
-            linhas.push(["Soma", ...somaColunas.map((soma) => paraCsvNumero(soma, 4))]);
+            const linhaSoma = planilha.getRow(linhaAtual);
+            linhaSoma.getCell(1).value = "Soma";
+            linhaSoma.getCell(1).font = { ...FONTE_TABELA, bold: true };
+            somaColunas.forEach((soma, indice) => {
+              const celula = linhaSoma.getCell(2 + indice);
+              celula.value = soma;
+              celula.numFmt = "#,##0.0000";
+              celula.font = { ...FONTE_TABELA, bold: true };
+            });
+            linhaAtual += 1;
           }
         });
       }
 
-      const conteudoCsv = "﻿" + linhas.map((linha) => linha.map(paraCsvCampo).join(";")).join("\r\n");
-      const blob = new Blob([conteudoCsv], { type: "text/csv;charset=utf-8" });
+      const bufferArquivo = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([bufferArquivo], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       const nomeArquivo = rotuloMedicao(medicaoSelecionada).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
       link.href = url;
-      link.download = "contrato-" + (contratoSelecionado?.numero || "") + "-" + (nomeArquivo || "medicao") + ".csv";
+      link.download = "contrato-" + (contratoSelecionado?.numero || "") + "-" + (nomeArquivo || "medicao") + ".xlsx";
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -1470,7 +1660,9 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                     <tbody key={indiceGrupo}>
                       {grupo.linhasCabecalho.map((linha, indiceLinha) => (
                         <tr key={indiceLinha} className="medicao-contrato-secao-cabecalho">
-                          <td colSpan="7">{linha}</td>
+                          <td colSpan="7" style={{ fontWeight: linha.negrito ? 700 : 400 }}>
+                            {linha.texto}
+                          </td>
                         </tr>
                       ))}
                       {grupo.itens.map((item) =>
@@ -1570,7 +1762,10 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                       )}
                       <tr className="medicao-contrato-secao-subtotal">
                         <td colSpan="5">
-                          Subtotal{grupo.linhasCabecalho.length > 0 ? " — " + grupo.linhasCabecalho.join(" / ") : ""}
+                          Subtotal
+                {grupo.linhasCabecalho.length > 0
+                  ? " — " + grupo.linhasCabecalho.map((linha) => linha.texto).join(" / ")
+                  : ""}
                         </td>
                         <td className="medicao-contrato-valor">
                           <strong>{formatarMoeda(grupo.subtotal)}</strong>
@@ -1788,7 +1983,9 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                           <tbody key={indiceGrupo}>
                             {grupo.linhasCabecalho.map((linha, indiceLinha) => (
                               <tr key={indiceLinha} className="medicao-contrato-secao-cabecalho">
-                                <td colSpan="8">{linha}</td>
+                                <td colSpan="8" style={{ fontWeight: linha.negrito ? 700 : 400 }}>
+                                  {linha.texto}
+                                </td>
                               </tr>
                             ))}
                             {grupo.calculos.map((calc) => (
@@ -1830,7 +2027,10 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                             ))}
                             <tr className="medicao-contrato-secao-subtotal">
                               <td colSpan="5">
-                                Subtotal{grupo.linhasCabecalho.length > 0 ? " — " + grupo.linhasCabecalho.join(" / ") : ""}
+                                Subtotal
+                {grupo.linhasCabecalho.length > 0
+                  ? " — " + grupo.linhasCabecalho.map((linha) => linha.texto).join(" / ")
+                  : ""}
                               </td>
                               <td className="medicao-contrato-valor">
                                 <strong>{formatarMoeda(grupo.subtotalAcumulado)}</strong>
