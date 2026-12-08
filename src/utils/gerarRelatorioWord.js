@@ -10,6 +10,54 @@ const ESPACAMENTO_FOTOS_CM = 0.6;
 const CM_TO_PX = 96 / 2.54;
 const CM_TO_TWIPS = 1440 / 2.54;
 
+// Agrupa as fotos (já ordenadas por medição, depois por ordem) de UMA
+// frente em blocos por medição e, dentro de cada bloco, em linhas
+// (agruparLinhas, de layoutFotos.js), sem misturar fotos de medições
+// diferentes numa mesma linha. Função pura (sem Word nem imagem) — só
+// manipula os objetos `item` de entrada (cada um com `.foto.medicaoLabel` e
+// `.formato.tipo`) — usada pelo relatório fotográfico completo e testável
+// isoladamente.
+//
+// Retorna:
+// - rows: as linhas (arrays de itens), na ordem em que devem ser renderizadas
+//   e paginadas (paginarPorAltura aceita exatamente essa forma).
+// - labelPorLinha: Map linha -> rótulo da medição (ex.: "Medição 03"),
+//   só na PRIMEIRA linha de cada bloco — pra mostrar o rótulo uma vez só,
+//   antes das fotos daquela medição.
+// - blocoPorLinha: Map linha -> id do bloco (número), em TODAS as linhas —
+//   usado pra, já depois de paginar, saber onde um bloco de medição
+//   termina dentro de uma página (mesmo que ele continue na próxima).
+export function construirLinhasComRotulosDeMedicao(frontPhotos) {
+  const rows = [];
+  const labelPorLinha = new Map();
+  const blocoPorLinha = new Map();
+  let blocoId = -1;
+  let medicaoAtualBloco = null;
+  let itensBloco = [];
+  const fecharBloco = () => {
+    if (!itensBloco.length) return;
+    blocoId += 1;
+    const idDoBloco = blocoId;
+    const rotuloDoBloco = medicaoAtualBloco;
+    agruparLinhas(itensBloco).forEach((linha, indice) => {
+      if (indice === 0) labelPorLinha.set(linha, rotuloDoBloco);
+      blocoPorLinha.set(linha, idDoBloco);
+      rows.push(linha);
+    });
+    itensBloco = [];
+  };
+  frontPhotos.forEach((item) => {
+    const chaveBloco = item.foto.medicaoLabel || "";
+    if (chaveBloco !== medicaoAtualBloco) {
+      fecharBloco();
+      medicaoAtualBloco = chaveBloco;
+    }
+    itensBloco.push(item);
+  });
+  fecharBloco();
+  return { rows, labelPorLinha, blocoPorLinha };
+}
+
 function dimensoesExibicao(item) {
   // calcularTamanhoCm é a única fonte da verdade (compartilhada com a
   // pré-visualização em HTML) para o tamanho de exibição da foto dentro do
@@ -246,6 +294,204 @@ export async function gerarRelatorioWord({
           children.push(new Paragraph({ spacing: { after: 90 }, children: [] }));
         }
       });
+      start += pageRows.length;
+      primeiraPagina = false;
+    }
+  }
+
+  const logoData = lerDataUrl(logo).bytes;
+  const simboloData = lerDataUrl(simbolo).bytes;
+  const header = new Header({
+    children: [new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 100 },
+      children: [
+        new ImageRun({ data: simboloData, transformation: { width: 72, height: 72 }, type: "png" }),
+        new TextRun({ text: "  " }),
+        new ImageRun({ data: logoData, transformation: { width: 460, height: 31 }, type: "png" }),
+      ],
+    })],
+  });
+
+  const document = new Document({
+    sections: [{
+      properties: {
+        page: {
+          size: { width: 11906, height: 16838 },
+          margin: { top: 2000, right: 450, bottom: 500, left: 450, header: 360, footer: 360 },
+        },
+      },
+      headers: { default: header },
+      children,
+    }],
+  });
+  return Packer.toBlob(document);
+}
+
+// =====================================================
+// RELATÓRIO FOTOGRÁFICO COMPLETO DO CONTRATO
+// =====================================================
+// Pedido do usuário em 08/12/2026: "quando é finalizado um contrato é
+// solicitado um relatório fotográfico completo [...] uma função que junte
+// todos os relatórios realizados do contrato em um só, mas cada frente com
+// suas obras." Ou seja: ao contrário de gerarRelatorioWord (um Word por
+// medição), aqui juntamos as fotos de TODAS as medições já feitas do
+// contrato num Word só, organizado primeiro por FRENTE (mesma regra de
+// layout/paginação de layoutFotos.js) e, dentro de cada frente, pelas
+// medições em ordem — com um rótulo "Medição NN" antes das fotos de cada
+// medição, pra não perder a referência de quando cada etapa foi executada.
+//
+// `fotos` aqui é a união dos `relatorio_fotos` de todas as medições do
+// contrato, cada item já com `medicaoLabel` (ex.: "Medição 03") calculado
+// pelo chamador — este arquivo não sabe nada sobre o formato de rótulo de
+// medição usado no resto do app, só agrupa por esse texto.
+export async function gerarRelatorioCompletoWord({
+  contratoNumero,
+  contratoNome,
+  frentes,
+  fotos,
+  carregarImagem,
+  logo,
+  simbolo,
+  progresso = () => {},
+}) {
+  const docx = await import("docx");
+  const {
+    AlignmentType,
+    Document,
+    Header,
+    ImageRun,
+    Packer,
+    Paragraph,
+    TextRun,
+    PageBreak,
+  } = docx;
+
+  const frentePorId = new Map(frentes.map((front) => [Number(front.id), front]));
+  const imagens = [];
+  for (let index = 0; index < fotos.length; index += 1) {
+    const foto = fotos[index];
+    progresso(index + 1, fotos.length);
+    const dataUrl = await carregarImagem(foto);
+    const imagem = await prepararImagem(dataUrl);
+    imagens.push({ foto, front: frentePorId.get(Number(foto.frente_id)), image: imagem, formato: imagem.formato });
+  }
+
+  // Faixa de medições incluídas, só pra identificação na página de abertura
+  // (ex.: "MEDIÇÕES 01 A 06"); cada frente, dentro de si, já mostra o rótulo
+  // de cada medição antes das fotos correspondentes.
+  const numerosMedicao = [...new Set(fotos.map((foto) => Number(foto.medicaoNumero) || 0))]
+    .filter((numero) => numero > 0)
+    .sort((a, b) => a - b);
+  const tituloMedicoes = numerosMedicao.length === 0
+    ? ""
+    : numerosMedicao.length === 1
+    ? `MEDIÇÃO ${String(numerosMedicao[0]).padStart(2, "0")}`
+    : `MEDIÇÕES ${String(numerosMedicao[0]).padStart(2, "0")} A ${String(numerosMedicao[numerosMedicao.length - 1]).padStart(2, "0")}`;
+
+  const children = [];
+  let primeiraPagina = true;
+  const frentesOrdenadas = [...frentes].sort((a, b) => Number(a.ordem || 0) - Number(b.ordem || 0));
+  for (const front of frentesOrdenadas) {
+    const frontPhotos = imagens
+      .filter((item) => Number(item.foto.frente_id) === Number(front.id))
+      .sort((a, b) => {
+        const diffMedicao = (Number(a.foto.medicaoNumero) || 0) - (Number(b.foto.medicaoNumero) || 0);
+        if (diffMedicao !== 0) return diffMedicao;
+        return Number(a.foto.ordem || 0) - Number(b.foto.ordem || 0);
+      });
+    if (!frontPhotos.length) continue;
+
+    // Agrupa as fotos desta frente em blocos por medição e em linhas — ver
+    // construirLinhasComRotulosDeMedicao, função pura (sem Word/imagem),
+    // testada isoladamente.
+    const { rows, labelPorLinha, blocoPorLinha } = construirLinhasComRotulosDeMedicao(frontPhotos);
+
+    const primeiraFrenteDoRelatorio = primeiraPagina;
+    // A primeira foto do relatório inteiro sai sozinha na página de abertura,
+    // igual ao relatório por medição — só que aqui o rótulo do bloco dessa
+    // linha (se houver) se perde junto com a foto extraída, exatamente como
+    // o nome da frente também não se repete nessa mesma página.
+    if (primeiraPagina && rows.length) {
+      const fotoUnica = rows[0].shift();
+      if (rows[0].length === 0) rows.shift();
+      children.push(new Paragraph({
+        spacing: { before: 400, after: 600 },
+        children: [new TextRun({ text: "RELATÓRIO FOTOGRÁFICO COMPLETO", font: "Arial", size: 24 })],
+      }));
+      children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `CONTRATO: ${contratoNumero} — ${contratoNome}`, font: "Arial", size: 22 })] }));
+      if (tituloMedicoes) {
+        children.push(new Paragraph({ spacing: { after: 600 }, children: [new TextRun({ text: tituloMedicoes, font: "Arial", size: 22 })] }));
+      }
+      children.push(new Paragraph({
+        spacing: { before: 100, after: 600 },
+        children: [new TextRun({ text: front.nome || "Frente", bold: true, font: "Arial", size: 24 })],
+      }));
+      children.push(criarLinhaFotos([fotoUnica], docx));
+      const legendaInicial = formatarLegendas([fotoUnica.foto.legenda]);
+      if (legendaInicial) {
+        children.push(new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 600, after: 360 },
+          children: [new TextRun({ text: legendaInicial, bold: true, font: "Arial", size: 20 })],
+        }));
+      }
+      primeiraPagina = false;
+    }
+
+    const paginasDeLinhas = paginarPorAltura(rows);
+    let start = 0;
+    for (const pageRows of paginasDeLinhas) {
+      children.push(new Paragraph({ children: [new PageBreak()] }));
+      if (start === 0 && !primeiraFrenteDoRelatorio) {
+        children.push(new Paragraph({
+          spacing: { before: 100, after: 600 },
+          children: [new TextRun({ text: front.nome || "Frente", bold: true, font: "Arial", size: 24 })],
+        }));
+      }
+
+      // Dentro desta página, as linhas podem pertencer a mais de um bloco de
+      // medição (um bloco pode até continuar na próxima página) — agrupa em
+      // "trechos" contíguos do MESMO bloco só pra decidir onde cai a legenda
+      // combinada, sem recalcular a paginação em si.
+      const trechos = [];
+      pageRows.forEach((linha) => {
+        const idDoBloco = blocoPorLinha.get(linha);
+        const trechoAtual = trechos[trechos.length - 1];
+        if (!trechoAtual || trechoAtual.idDoBloco !== idDoBloco) {
+          trechos.push({ idDoBloco, linhas: [linha] });
+        } else {
+          trechoAtual.linhas.push(linha);
+        }
+      });
+
+      trechos.forEach((trecho) => {
+        const rotulo = labelPorLinha.get(trecho.linhas[0]);
+        if (rotulo) {
+          children.push(new Paragraph({
+            spacing: { before: start === 0 && trecho === trechos[0] ? 0 : 300, after: 200 },
+            children: [new TextRun({ text: rotulo, italics: true, font: "Arial", size: 18 })],
+          }));
+        }
+        trecho.linhas.forEach((linha, indice) => {
+          children.push(criarLinhaFotos(linha, docx));
+          if (indice === 0) {
+            const caption = formatarLegendas(trecho.linhas.flat().map((item) => item.foto.legenda));
+            if (caption) {
+              children.push(new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 600, after: 360 },
+                children: [new TextRun({ text: caption, bold: true, font: "Arial", size: 20 })],
+              }));
+            } else if (trecho.linhas.length > 1) {
+              children.push(new Paragraph({ spacing: { after: 900 }, children: [] }));
+            }
+          } else if (indice < trecho.linhas.length - 1) {
+            children.push(new Paragraph({ spacing: { after: 90 }, children: [] }));
+          }
+        });
+      });
+
       start += pageRows.length;
       primeiraPagina = false;
     }
