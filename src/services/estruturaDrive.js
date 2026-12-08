@@ -68,13 +68,24 @@ export async function criarPastaFrenteNoDrive(drivePastaContratoId, nomeFrente) 
 // frente para dentro da pasta Fotos de outra frente — usado na transferência
 // PARCIAL de frente entre contratos, quando só algumas medições (não a
 // frente inteira) devem ir para o contrato novo.
-export async function moverMedicaoFrenteNoDrive(drivePastaFotosOrigemId, numeroMedicao, drivePastaFotosDestinoId) {
+//
+// numeroMedicaoNovo (opcional, a pedido do usuário em 08/12/2026): quando a
+// medição precisa trocar de número ao entrar no contrato de destino (ex.:
+// contrato novo -> vira Medição 01; contrato já com medições -> vira a
+// próxima disponível), a pasta já é renomeada no Drive nesta mesma chamada.
+export async function moverMedicaoFrenteNoDrive(
+  drivePastaFotosOrigemId,
+  numeroMedicao,
+  drivePastaFotosDestinoId,
+  numeroMedicaoNovo
+) {
   if (!drivePastaFotosOrigemId || !numeroMedicao || !drivePastaFotosDestinoId) return;
   await chamarAcaoDrive({
     acao: "mover_medicao_frente",
     drive_pasta_fotos_origem_id: drivePastaFotosOrigemId,
     numero_medicao: numeroMedicao,
     drive_pasta_fotos_destino_id: drivePastaFotosDestinoId,
+    numero_medicao_novo: numeroMedicaoNovo && Number(numeroMedicaoNovo) !== Number(numeroMedicao) ? numeroMedicaoNovo : null,
   });
 }
 

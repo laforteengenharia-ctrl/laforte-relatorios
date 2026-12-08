@@ -127,6 +127,12 @@ export default function Frentes({
   const [periodosCustosSelecionados, setPeriodosCustosSelecionados] = useState(() => new Set());
   const [categoriasCustosSelecionadas, setCategoriasCustosSelecionadas] = useState(() => new Set());
   const [progressoTransferencia, setProgressoTransferencia] = useState("");
+  // Renumeração da medição no contrato de destino (a pedido do usuário em
+  // 08/12/2026, caso Barra Velha 1452 -> 1549: a medição transferida
+  // continuava com o número antigo em vez de virar Medição 01 num contrato
+  // novo, ou a próxima disponível num contrato que já tem medições).
+  const [baseRenumeracao, setBaseRenumeracao] = useState("");
+  const [sugestaoBaseRenumeracao, setSugestaoBaseRenumeracao] = useState(null);
 
   const [carregandoContratos, setCarregandoContratos] = useState(true);
   const [carregandoFrentes, setCarregandoFrentes] = useState(false);
@@ -777,6 +783,8 @@ export default function Frentes({
     setCategoriasCustosSelecionadas(new Set());
     setErroOpcoesTransferencia("");
     setProgressoTransferencia("");
+    setBaseRenumeracao("");
+    setSugestaoBaseRenumeracao(null);
     carregarOpcoesTransferencia(frente);
   }
 
@@ -789,7 +797,41 @@ export default function Frentes({
     setPeriodosCustosSelecionados(new Set());
     setCategoriasCustosSelecionadas(new Set());
     setErroOpcoesTransferencia("");
+    setBaseRenumeracao("");
+    setSugestaoBaseRenumeracao(null);
   }
+
+  // Sempre que o contrato de destino muda, sugere a numeração que a medição
+  // transferida deveria assumir LÁ: 1 se o destino ainda não tem nenhuma
+  // medição cadastrada (contrato novo), ou a próxima depois da maior já
+  // existente (contrato que já vinha com medições). O campo fica editável
+  // para o usuário ajustar se o caso não for o comum.
+  useEffect(() => {
+    if (!novoContratoId) {
+      setSugestaoBaseRenumeracao(null);
+      return;
+    }
+    let cancelado = false;
+    (async () => {
+      const { data, error } = await supabase
+        .from("medicoes")
+        .select("numero")
+        .eq("contrato_id", Number(novoContratoId))
+        .order("numero", { ascending: false })
+        .limit(1);
+      if (cancelado) return;
+      if (error) {
+        console.error("Erro ao consultar medições do contrato de destino:", error);
+        return;
+      }
+      const sugestao = data && data.length > 0 ? Number(data[0].numero) + 1 : 1;
+      setSugestaoBaseRenumeracao(sugestao);
+      setBaseRenumeracao(String(sugestao));
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [novoContratoId]);
 
   // Busca, direto no Drive, as medições (pastas de fotos) e os lançamentos
   // de custo já existentes nesta frente, só para montar as opções de
@@ -905,6 +947,40 @@ export default function Frentes({
     [lancamentosTransferencia]
   );
 
+  // Todo número de medição envolvido na transferência (fotos marcadas +
+  // custos que vão junto, inclusive os pegos por categoria), em ordem
+  // crescente — é essa ordem que vira a nova numeração sequencial a partir
+  // de "baseRenumeracao" no contrato de destino.
+  const numerosMedicaoEnvolvidos = useMemo(() => {
+    const conjunto = new Set();
+    periodosFotosSelecionados.forEach((chave) => {
+      const numero = Number(chave);
+      if (numero > 0) conjunto.add(numero);
+    });
+    lancamentosParaTransferir.forEach((item) => {
+      const numero = Number(item.medicao_numero);
+      if (numero > 0) conjunto.add(numero);
+    });
+    return Array.from(conjunto).sort((a, b) => a - b);
+  }, [periodosFotosSelecionados, lancamentosParaTransferir]);
+
+  // Mapa { número antigo -> número novo }, renumerando em sequência a partir
+  // do número-base (editável) escolhido para o contrato de destino.
+  const mapaRenumeracaoMedicoes = useMemo(() => {
+    const mapa = new Map();
+    const base = Number(baseRenumeracao) > 0 ? Math.trunc(Number(baseRenumeracao)) : null;
+    if (base == null) return mapa;
+    numerosMedicaoEnvolvidos.forEach((numeroAntigo, indice) => {
+      mapa.set(numeroAntigo, base + indice);
+    });
+    return mapa;
+  }, [numerosMedicaoEnvolvidos, baseRenumeracao]);
+
+  function numeroRenumerado(numero) {
+    const numeroOriginal = Number(numero);
+    return mapaRenumeracaoMedicoes.get(numeroOriginal) ?? numeroOriginal;
+  }
+
   async function confirmarTransferenciaParcial(frente) {
     if (!novoContratoId) {
       alert("Selecione o novo contrato.");
@@ -931,17 +1007,31 @@ export default function Frentes({
 
     const nenhumaSelecao = periodosFotosSelecionados.size === 0 && lancamentosParaTransferir.length === 0;
 
+    if (numerosMedicaoEnvolvidos.length > 0 && !(Number(baseRenumeracao) > 0)) {
+      alert('Informe a numeração que a medição vai receber no contrato de destino (campo "Nova numeração no destino").');
+      return;
+    }
+
     const resumoSelecao =
       `${periodosFotosSelecionados.size} período(s) de fotos\n` +
       `${lancamentosParaTransferir.length} lançamento(s) de custo (${formatarMoeda(totalCustoSelecionado)})`;
+
+    const resumoRenumeracao =
+      numerosMedicaoEnvolvidos.length > 0
+        ? "\n\nNumeração no contrato de destino:\n" +
+          numerosMedicaoEnvolvidos
+            .map((numeroAntigo) => `Medição ${numeroAntigo} -> Medição ${numeroRenumerado(numeroAntigo)}`)
+            .join("\n")
+        : "";
 
     const confirmar = window.confirm(
       (nenhumaSelecao
         ? `Nenhuma foto ou custo foi selecionado — será criada a frente "${frente.nome}" vazia em:\n\n`
         : `Deseja criar a frente "${frente.nome}" em:\n\n`) +
         `${contratoDestino.numero} - ${contratoDestino.nome}?\n\n` +
-        (nenhumaSelecao ? "" : `Vai junto: ${resumoSelecao}\n\n`) +
-        `O que não for selecionado continua na frente "${frente.nome}" do contrato atual` +
+        (nenhumaSelecao ? "" : `Vai junto: ${resumoSelecao}`) +
+        resumoRenumeracao +
+        `\n\nO que não for selecionado continua na frente "${frente.nome}" do contrato atual` +
         (contratoOrigem ? ` (${contratoOrigem.numero} - ${contratoOrigem.nome}).` : ".")
     );
 
@@ -1039,10 +1129,16 @@ export default function Frentes({
       let periodosFotosMovidos = 0;
 
       if (drivePastaIdNovo && frente.drive_pasta_id) {
-        for (const numero of periodosFotosSelecionados) {
-          setProgressoTransferencia(`Movendo fotos da Medição ${numero}...`);
+        for (const numeroStr of periodosFotosSelecionados) {
+          const numero = Number(numeroStr);
+          const numeroNovo = numeroRenumerado(numero);
+          setProgressoTransferencia(
+            numeroNovo !== numero
+              ? `Movendo fotos da Medição ${numero} (virando Medição ${numeroNovo})...`
+              : `Movendo fotos da Medição ${numero}...`
+          );
           try {
-            await moverMedicaoFrenteNoDrive(frente.drive_pasta_id, numero, drivePastaIdNovo);
+            await moverMedicaoFrenteNoDrive(frente.drive_pasta_id, numero, drivePastaIdNovo, numeroNovo);
             periodosFotosMovidos += 1;
           } catch (erroDrive) {
             console.error("Falha ao mover fotos da medição " + numero + ":", erroDrive);
@@ -1066,7 +1162,7 @@ export default function Frentes({
                 drive_pasta_id: String(drivePastaIdNovo),
                 contrato_numero: String(contratoDestino.numero),
                 frente_nome: String(frente.nome.trim()),
-                medicao_numero: item.medicao_numero || null,
+                medicao_numero: item.medicao_numero ? numeroRenumerado(item.medicao_numero) : null,
                 medicao_inicio: item.medicao_inicio || "",
                 medicao_fim: item.medicao_fim || "",
                 lancamento: item,
@@ -2223,6 +2319,37 @@ export default function Frentes({
                                 Custos selecionados: {formatarMoeda(totalCustoSelecionado)} de {formatarMoeda(totalCustoFrenteOrigem)}
                                 {" "}({lancamentosParaTransferir.length} de {lancamentosTransferencia.length} lançamento(s))
                               </p>
+                            )}
+
+                            {numerosMedicaoEnvolvidos.length > 0 && (
+                              <div className="frente-transferencia-bloco">
+                                <h4>🔢 Numeração no contrato de destino</h4>
+                                <label className="frente-transferencia-renumeracao-campo">
+                                  Nova numeração no destino (a partir de):
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={baseRenumeracao}
+                                    onChange={(e) => setBaseRenumeracao(e.target.value)}
+                                    disabled={transferindo}
+                                  />
+                                </label>
+                                <p className="frente-transferencia-explicacao">
+                                  {sugestaoBaseRenumeracao === 1
+                                    ? 'Sugestão: "1", porque o contrato de destino ainda não tem nenhuma medição.'
+                                    : sugestaoBaseRenumeracao != null
+                                    ? `Sugestão: "${sugestaoBaseRenumeracao}", a próxima depois da última medição já cadastrada no contrato de destino.`
+                                    : "Ajuste se o número sugerido não for o esperado."}
+                                </p>
+                                <ul className="frente-transferencia-lista">
+                                  {numerosMedicaoEnvolvidos.map((numeroAntigo) => (
+                                    <li key={numeroAntigo}>
+                                      Medição {numeroAntigo} → Medição {numeroRenumerado(numeroAntigo)}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
                             )}
                           </div>
                         )}

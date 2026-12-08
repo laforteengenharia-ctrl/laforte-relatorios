@@ -752,7 +752,14 @@ function encontrarPastaMedicaoPorNumero(pastaFotos, numeroMedicao) {
 // da frente inteira. Se já existir uma pasta da mesma medição no destino
 // (por exemplo, de uma transferência parcial anterior), os arquivos são
 // movidos para dentro dela em vez de criar uma pasta "Medição NN" duplicada.
-function moverMedicaoEntreFrentes(drivePastaFotosOrigemId, numeroMedicao, drivePastaFotosDestinoId) {
+//
+// numeroMedicaoNovo (opcional, a pedido do usuário em 08/12/2026, caso
+// Barra Velha 1452 -> 1549): quando informado e diferente de numeroMedicao,
+// a pasta recebe esse número na renomeação, para a medição já chegar no
+// contrato de destino com a numeração correta (sem precisar renomear a
+// pasta manualmente depois) — ex.: a "Medição 08" de um contrato encerrado
+// vira "Medição 01" ao entrar num contrato novo.
+function moverMedicaoEntreFrentes(drivePastaFotosOrigemId, numeroMedicao, drivePastaFotosDestinoId, numeroMedicaoNovo) {
   if (!drivePastaFotosOrigemId || !numeroMedicao || !drivePastaFotosDestinoId) {
     throw new Error("Informe a pasta de origem, o número da medição e a pasta de destino.");
   }
@@ -765,7 +772,15 @@ function moverMedicaoEntreFrentes(drivePastaFotosOrigemId, numeroMedicao, driveP
     throw new Error("A pasta da Medição " + numeroMedicao + " não foi encontrada na frente de origem.");
   }
 
-  const pastaMedicaoDestinoExistente = encontrarPastaMedicaoPorNumero(pastaFotosDestino, numeroMedicao);
+  const numeroNormalizadoAntigo = String(numeroMedicao).trim().replace(/^0+/, "") || "0";
+  const numeroNormalizadoNovo = numeroMedicaoNovo ? String(numeroMedicaoNovo).trim().replace(/^0+/, "") || "0" : "";
+  const precisaRenomear = Boolean(numeroNormalizadoNovo) && numeroNormalizadoNovo !== numeroNormalizadoAntigo;
+  const nomeNovo = numeroNormalizadoNovo ? "Medição " + String(numeroNormalizadoNovo).padStart(2, "0") : null;
+
+  const pastaMedicaoDestinoExistente = encontrarPastaMedicaoPorNumero(
+    pastaFotosDestino,
+    numeroMedicaoNovo || numeroMedicao
+  );
 
   if (pastaMedicaoDestinoExistente) {
     const arquivos = pastaMedicaoOrigem.getFiles();
@@ -779,6 +794,9 @@ function moverMedicaoEntreFrentes(drivePastaFotosOrigemId, numeroMedicao, driveP
   }
 
   moverPastaParaNovoPai(pastaMedicaoOrigem, pastaFotosDestino);
+  if (precisaRenomear && nomeNovo) {
+    pastaMedicaoOrigem.setName(nomeNovo);
+  }
   return resposta({ ok: true, drive_pasta_medicao_id: pastaMedicaoOrigem.getId() });
 }
 
@@ -1624,7 +1642,8 @@ function doPost(e) {
       return moverMedicaoEntreFrentes(
         String(body.drive_pasta_fotos_origem_id || "").trim(),
         String(body.numero_medicao || "").trim(),
-        String(body.drive_pasta_fotos_destino_id || "").trim()
+        String(body.drive_pasta_fotos_destino_id || "").trim(),
+        body.numero_medicao_novo ? String(body.numero_medicao_novo).trim() : ""
       );
     }
     // Envio do Word em pedaços pequenos (19/11): confirmado pelo histórico
