@@ -1048,10 +1048,10 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       // colunas ficariam todas do mesmo tamanho e a coluna B (Serviços,
       // 38% da largura real) ficaria estreita demais.
       const colgroupBoletim = `<colgroup>
-        <col style="width:4.6%"><col style="width:38.1%"><col style="width:2.5%">
-        <col style="width:5.6%"><col style="width:5.8%"><col style="width:10.5%">
-        <col style="width:5.8%"><col style="width:7.5%"><col style="width:5.8%">
-        <col style="width:6.2%"><col style="width:7.5%">
+        <col style="width:4.5%"><col style="width:37.3%"><col style="width:2.4%">
+        <col style="width:5.5%"><col style="width:5.7%"><col style="width:10.3%">
+        <col style="width:5.7%"><col style="width:7.3%"><col style="width:5.7%">
+        <col style="width:8.2%"><col style="width:7.3%">
       </colgroup>`;
 
       // Estrutura de 11 colunas do boletim oficial da CASAN, reproduzida
@@ -1286,7 +1286,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         { width: 9.1 }, // G Realização Quant.
         { width: 11.7 }, // H Realização Custo
         { width: 9.1 }, // I Quant. Acum. Anterior
-        { width: 9.7 }, // J Quant. Acum. Atual
+        { width: 13.0 }, // J Quant. Acum. Atual
         { width: 11.7 }, // K Custo Acumulado
       ];
 
