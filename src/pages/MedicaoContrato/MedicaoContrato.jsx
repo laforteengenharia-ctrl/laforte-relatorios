@@ -114,6 +114,20 @@ function formatarData(data) {
   }).format(dataInterpretada);
 }
 
+// Igual a formatarData, mas com o ano em 2 dígitos (dd/mm/aa) — usado só no
+// cabeçalho do boletim de medição, onde o arquivo oficial da CASAN grava a
+// data nesse formato mais curto (ver obterCabecalhoBoletim).
+function formatarDataAnoCurto(data) {
+  const dataInterpretada = interpretarData(data);
+  if (!dataInterpretada) return "—";
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    timeZone: "UTC",
+  }).format(dataInterpretada);
+}
+
 function formatarPeriodo(medicao) {
   if (!medicao.data_inicio && !medicao.data_fim) return "período não informado";
   const inicio = medicao.data_inicio ? formatarData(medicao.data_inicio) : "início não informado";
@@ -988,11 +1002,18 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       cidade: contratoSelecionado?.cidade || "",
       frenteObra: medicaoSelecionada?.nome || contratoSelecionado?.nome || "",
       parteDaObra: "",
-      empreiteira: "LA FORTE ENGENHARIA",
+      // Nome igual ao que aparece no boletim oficial da CASAN ("LA Forte"),
+      // não o nome completo da empresa — conferido na imagem real enviada
+      // pela usuária em 09/12/2026.
+      empreiteira: "LA Forte",
       contratoNumero: String(contratoSelecionado?.numero || ""),
       contratoEoc: contratoSelecionado?.numero ? `EOC ${contratoSelecionado.numero}/${anoContrato}` : "",
-      inicio: medicaoSelecionada?.data_inicio ? formatarData(medicaoSelecionada.data_inicio) : "",
-      termino: medicaoSelecionada?.data_fim ? formatarData(medicaoSelecionada.data_fim) : "",
+      // Ano com 2 dígitos (dd/mm/aa), igual ao formato do arquivo oficial —
+      // com o ano de 4 dígitos (formatarData, usado no resto da tela) o
+      // texto não cabia na coluna estreita do boletim e invadia a linha de
+      // baixo (apontado pela usuária em 09/12/2026).
+      inicio: medicaoSelecionada?.data_inicio ? formatarDataAnoCurto(medicaoSelecionada.data_inicio) : "",
+      termino: medicaoSelecionada?.data_fim ? formatarDataAnoCurto(medicaoSelecionada.data_fim) : "",
       // Versões em Date (em vez de texto já formatado) só para a exportação
       // em Excel, que grava datas de verdade nas células (com formato de
       // número dd/mm/aa), igual ao arquivo oficial — a exportação em PDF e
@@ -1044,7 +1065,16 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       // campos "Contrato/% Obra Civil/% Material/Fatura/Medição/Mês-Ano" do
       // boletim oficial da CASAN (conferido no PDF com a logomarca em
       // 09/12/2026).
-      const celulaLegenda = (legenda, valor) => `<span class="legenda">${escapar(legenda)}</span>${escapar(valor || "")}`;
+      // No boletim oficial o NOME DO CAMPO é que fica em destaque (tamanho
+      // normal, preto) e o valor embaixo é que vem pequeno — o inverso do
+      // que tínhamos (campo pequeno e cinza, valor grande) — corrigido
+      // comparando com a imagem real enviada pela usuária em 09/12/2026.
+      const celulaCampo = (campo, valor) => `<span class="campo">${escapar(campo)}</span>${valor ? escapar(valor) : ""}`;
+      // Só "Contrato"/EOC usa o valor em fonte pequena: é o único texto
+      // longo demais ("EOC 1551/2026") para caber numa linha só na coluna
+      // estreita reservada a ele no tamanho normal.
+      const celulaCampoValorPequeno = (campo, valor) =>
+        `<span class="campo">${escapar(campo)}</span><span class="valor-pequeno">${escapar(valor || "")}</span>`;
       const mesAnoAnalise = (data) =>
         data ? new Intl.DateTimeFormat("pt-BR", { month: "long", year: "2-digit" }).format(data).replace(" de ", "-") : "";
 
@@ -1106,15 +1136,14 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         ${colgroupBoletim}
         <thead>
           <tr>
-            <td rowspan="2" class="centro">Código</td><td></td><td rowspan="2" class="centro">un</td>
-            <td class="centro">Preço</td>
+            <td rowspan="2" class="centro">Código</td><td rowspan="2" class="centro">SERVIÇOS</td><td rowspan="2" class="centro">un</td>
+            <td rowspan="2" class="centro">Preço<br>Unitário</td>
             <td colspan="2" class="centro">Previsto</td>
             <td colspan="2" class="centro">Realização no Período</td>
             <td colspan="2" class="centro">Quant. Acumulada</td>
             <td class="centro">Custo</td>
           </tr>
           <tr>
-            <td class="centro">SERVIÇOS</td><td class="centro">Unitário</td>
             <td class="centro">Quant.</td><td class="centro">Custo</td><td class="centro">Quant.</td><td class="centro">Custo</td>
             <td class="centro">Anterior</td><td class="centro">Atual</td><td class="centro">Acumulado</td>
           </tr>
@@ -1176,10 +1205,11 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         .subtitulo{font-size:11pt;font-weight:700;color:#808080;margin:0;text-align:left}
         .info-contrato{font-size:8.5pt;color:#666;margin:1mm 0 2mm;text-align:left;font-family:Arial,Helvetica,sans-serif}
         .tabela-admin{width:100%;border-collapse:collapse;margin:2mm 0 0;table-layout:fixed;border:0.75px solid #999}
-        .tabela-admin td{border-top:0.75px solid #999;border-bottom:0.75px solid #999;background:#ffffcc;padding:0.8mm 1.5mm;font-size:9pt;vertical-align:bottom}
+        .tabela-admin td{border-top:0.75px solid #999;border-bottom:0.75px solid #999;background:#ffffcc;padding:0.8mm 1.5mm;font-size:9pt;vertical-align:bottom;white-space:nowrap}
         .tabela-admin td.negrito{font-weight:700}
         .tabela-admin td.div{border-right:0.75px solid #999}
-        .tabela-admin .legenda{display:block;font-size:6pt;color:#808080;line-height:1.3}
+        .tabela-admin .campo{display:block}
+        .tabela-admin .valor-pequeno{display:block;font-size:7pt}
         .cabecalho-topo{position:relative;min-height:15mm}
         .logo-casan{position:absolute;top:-2mm;right:0;height:15mm;width:auto}
         h2{font-size:12pt;margin:6mm 0 2mm}
@@ -1210,7 +1240,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
             <tbody>
               <tr>
                 <td>Cidade :</td>
-                <td rowspan="2" class="centro div">${escapar(cabecalho.cidade) || ""}</td>
+                <td rowspan="2" class="centro div">${escapar(cabecalho.cidade).toUpperCase() || ""}</td>
                 <td></td><td>Obra:</td>
                 <td colspan="2" class="centro div">${escapar(cabecalho.frenteObra) || ""}</td>
                 <td>Parte da Obra:</td>
@@ -1237,13 +1267,13 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                 <td></td>
                 <td class="div">${escapar(cabecalho.empreiteira)}</td>
                 <td></td>
-                <td>${celulaLegenda("Contrato", cabecalho.contratoEoc)}</td>
+                <td>${celulaCampoValorPequeno("Contrato", cabecalho.contratoEoc)}</td>
                 <td class="div"></td>
-                <td class="centro div">${celulaLegenda("% Obra Civil", "")}</td>
-                <td class="centro div">${celulaLegenda("% Material", "")}</td>
-                <td class="centro div">${celulaLegenda("Fatura", "")}</td>
-                <td class="centro div">${celulaLegenda("Medição", cabecalho.ndo)}</td>
-                <td colspan="2" class="centro">${celulaLegenda("Mês/Ano", mesAnoAnalise(cabecalho.analiseData))}</td>
+                <td class="centro div">${celulaCampo("% Obra Civil", "")}</td>
+                <td class="centro div">${celulaCampo("% Material", "")}</td>
+                <td class="centro div">${celulaCampo("Fatura", "")}</td>
+                <td class="centro div">${celulaCampo("Medição", cabecalho.ndo)}</td>
+                <td colspan="2" class="centro">${celulaCampo("Mes/Ano", mesAnoAnalise(cabecalho.analiseData))}</td>
               </tr>
             </tbody>
           </table>
@@ -1314,7 +1344,11 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       // duas linhas), os campos "Contrato/% Obra Civil/% Material/Fatura/
       // Medição/Mês-Ano" da linha 7 do boletim oficial — conferida no PDF
       // que a CASAN emite (com a logomarca) em 09/12/2026.
-      const FONTE_LEGENDA = { name: "Times New Roman", size: 7, color: { argb: "FF808080" } };
+      // Valor pequeno (ex.: "EOC 1551/2026" embaixo de "Contrato") — preto,
+      // igual ao arquivo oficial, não cinza (corrigido em 09/12/2026 ao
+      // comparar com a imagem real: o NOME do campo que fica em destaque, o
+      // valor embaixo é que é pequeno, e nenhum dos dois é cinza).
+      const FONTE_VALOR_PEQUENO = { name: "Times New Roman", size: 7 };
       const FONTE_TABELA = { name: "Times New Roman", size: 8 };
       const FILL_ADMIN = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFCC" } };
       // As duas colunas que a CASAN espera que a LA FORTE preencha a cada
@@ -1399,7 +1433,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       planilha.mergeCells(7, 10, 7, 11); // J7:K7 — análise
 
       planilha.getCell(4, 1).value = "Cidade :";
-      planilha.getCell(4, 2).value = cabecalho.cidade;
+      planilha.getCell(4, 2).value = cabecalho.cidade.toUpperCase();
       planilha.getCell(4, 2).alignment = { horizontal: "center", vertical: "bottom", wrapText: true };
       planilha.getCell(4, 4).value = "Obra:";
       planilha.getCell(4, 5).value = cabecalho.frenteObra;
@@ -1426,14 +1460,16 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       planilha.getCell(7, 2).value = cabecalho.empreiteira;
       planilha.getRow(7).height = 26; // duas linhas (legenda + valor) nas células abaixo
 
-      // Célula com legenda pequena cinza na primeira linha e o valor
-      // embaixo (ex.: "Contrato" / "EOC 1551/2026") — formato de rich text
-      // porque a legenda e o valor têm tamanhos de fonte diferentes.
-      const celulaComLegenda = (linha, coluna, legenda, valor, alinhamento) => {
+      // Célula com o nome do campo em destaque (tamanho normal) na primeira
+      // linha e o valor embaixo — formato de rich text porque o campo e o
+      // valor podem ter tamanhos de fonte diferentes (corrigido em
+      // 09/12/2026: antes o campo é que ficava pequeno/cinza e o valor
+      // grande, o inverso do arquivo oficial).
+      const celulaCampo = (linha, coluna, campo, valor, alinhamento) => {
         const celula = planilha.getCell(linha, coluna);
         celula.value = {
           richText: [
-            { font: FONTE_LEGENDA, text: legenda + "\n" },
+            { font: FONTE_ADMIN, text: campo + "\n" },
             { font: FONTE_ADMIN, text: valor || "" },
           ],
         };
@@ -1441,15 +1477,29 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         celula.font = FONTE_ADMIN;
       };
 
-      celulaComLegenda(7, 4, "Contrato", cabecalho.contratoEoc, "left");
-      celulaComLegenda(7, 6, "% Obra Civil", "", "center");
-      celulaComLegenda(7, 7, "% Material", "", "center");
-      celulaComLegenda(7, 8, "Fatura", "", "center");
-      celulaComLegenda(7, 9, "Medição", cabecalho.ndo ? String(Number(cabecalho.ndo) || cabecalho.ndo) : "", "center");
-      celulaComLegenda(
+      // "Contrato" é o único cujo valor ("EOC 1551/2026") precisa de fonte
+      // pequena para caber numa linha só na coluna estreita reservada a ele.
+      const celulaCampoValorPequeno = (linha, coluna, campo, valor, alinhamento) => {
+        const celula = planilha.getCell(linha, coluna);
+        celula.value = {
+          richText: [
+            { font: FONTE_ADMIN, text: campo + "\n" },
+            { font: FONTE_VALOR_PEQUENO, text: valor || "" },
+          ],
+        };
+        celula.alignment = { horizontal: alinhamento || "left", vertical: "bottom", wrapText: true };
+        celula.font = FONTE_ADMIN;
+      };
+
+      celulaCampoValorPequeno(7, 4, "Contrato", cabecalho.contratoEoc, "left");
+      celulaCampo(7, 6, "% Obra Civil", "", "center");
+      celulaCampo(7, 7, "% Material", "", "center");
+      celulaCampo(7, 8, "Fatura", "", "center");
+      celulaCampo(7, 9, "Medição", cabecalho.ndo ? String(Number(cabecalho.ndo) || cabecalho.ndo) : "", "center");
+      celulaCampo(
         7,
         10,
-        "Mês/Ano",
+        "Mes/Ano",
         cabecalho.analiseData
           ? new Intl.DateTimeFormat("pt-BR", { month: "long", year: "2-digit" }).format(cabecalho.analiseData).replace(" de ", "-")
           : "",
@@ -1464,24 +1514,28 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       }
 
       // Linhas 8-9: cabeçalho de colunas em 2 linhas — igual ao arquivo
-      // oficial. "Código" (A) e "un" (C) ficam centralizados verticalmente
-      // nas duas linhas (mesclagem vertical, conferido no PDF com a
-      // logomarca em 09/12/2026); só B (SERVIÇOS) fica na linha 9.
+      // oficial. "Código" (A), "SERVIÇOS" (B), "un" (C) e "Preço Unitário"
+      // (D) ficam centralizados verticalmente nas duas linhas (mesclagem
+      // vertical) — corrigido em 09/12/2026: B e D também precisam da
+      // mesclagem (antes ficavam em células separadas, com uma linha
+      // divisória indevida entre elas, apontado pela usuária comparando com
+      // a imagem real).
       planilha.mergeCells(8, 1, 9, 1); // A8:A9 — Código
+      planilha.mergeCells(8, 2, 9, 2); // B8:B9 — SERVIÇOS
       planilha.mergeCells(8, 3, 9, 3); // C8:C9 — un
+      planilha.mergeCells(8, 4, 9, 4); // D8:D9 — Preço Unitário
       planilha.mergeCells(8, 5, 8, 6); // E8:F8 — Previsto
       planilha.mergeCells(8, 7, 8, 8); // G8:H8 — Realização no Período
       planilha.mergeCells(8, 9, 8, 10); // I8:J8 — Quant. Acumulada
       planilha.getCell(8, 1).value = "Código";
+      planilha.getCell(8, 2).value = "SERVIÇOS";
       planilha.getCell(8, 3).value = "un";
-      planilha.getCell(8, 4).value = "Preço";
+      planilha.getCell(8, 4).value = "Preço\nUnitário";
       planilha.getCell(8, 5).value = "Previsto";
       planilha.getCell(8, 7).value = "Realização no Período";
       planilha.getCell(8, 9).value = "Quant. Acumulada";
       planilha.getCell(8, 11).value = "Custo";
 
-      planilha.getCell(9, 2).value = "SERVIÇOS";
-      planilha.getCell(9, 4).value = "Unitário";
       planilha.getCell(9, 5).value = "Quant.";
       planilha.getCell(9, 6).value = "Custo";
       planilha.getCell(9, 7).value = "Quant.";
