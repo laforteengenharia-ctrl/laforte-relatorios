@@ -1049,7 +1049,6 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         data ? new Intl.DateTimeFormat("pt-BR", { month: "long", year: "2-digit" }).format(data).replace(" de ", "-") : "";
 
       const tituloMedicao = escapar(rotuloMedicao(medicaoSelecionada));
-      const dataGeracao = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date());
       const cabecalho = obterCabecalhoBoletim();
 
       // Larguras das 11 colunas (A-K), nas mesmas proporções medidas célula a
@@ -1180,8 +1179,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         .tabela-admin td{border:0.75px solid #999;background:#ffffcc;padding:0.8mm 1.5mm;font-size:9pt;vertical-align:bottom}
         .tabela-admin td.negrito{font-weight:700}
         .tabela-admin .legenda{display:block;font-size:6pt;color:#808080;line-height:1.3}
-        .cabecalho-topo{position:relative}
-        .logo-casan{position:absolute;top:0;right:0;width:17mm;height:auto}
+        .cabecalho-topo{position:relative;min-height:15mm}
+        .logo-casan{position:absolute;top:-2mm;right:0;height:15mm;width:auto}
         h2{font-size:12pt;margin:6mm 0 2mm}
         table{width:100%;border-collapse:collapse;font-size:8pt;margin-bottom:4mm;table-layout:fixed}
         .tabela-secao td,.tabela-memorial td{border:1px solid #000;padding:1mm 1.5mm;text-align:left;vertical-align:bottom}
@@ -1247,7 +1246,6 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
               </tr>
             </tbody>
           </table>
-          <p class="info-contrato">${tituloMedicao} — gerado em ${escapar(dataGeracao)}</p>
           ${tabelaPrincipal}
           ${memorial.length > 0 ? `<h2>MEMORIAL DE CÁLCULO</h2>${tabelasMemorial}` : ""}
         </section>
@@ -1356,8 +1354,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       // posição: sobre as linhas de título, alinhada à coluna K).
       const idImagemLogo = workbook.addImage({ base64: LOGO_CASAN_BASE64, extension: "png" });
       planilha.addImage(idImagemLogo, {
-        tl: { col: 10.2, row: 0.1 },
-        ext: { width: 62, height: 69 },
+        tl: { col: 10.25, row: 0.05 },
+        ext: { width: 38, height: 42 },
       });
 
       // Linhas 4-7: bloco administrativo (fundo amarelo-claro FFFFCC e
