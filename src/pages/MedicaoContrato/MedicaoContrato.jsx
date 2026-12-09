@@ -1175,9 +1175,10 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         h1{font-size:14pt;font-weight:700;color:#808080;margin:0;text-align:left}
         .subtitulo{font-size:11pt;font-weight:700;color:#808080;margin:0;text-align:left}
         .info-contrato{font-size:8.5pt;color:#666;margin:1mm 0 2mm;text-align:left;font-family:Arial,Helvetica,sans-serif}
-        .tabela-admin{width:100%;border-collapse:collapse;margin:2mm 0 0;table-layout:fixed}
-        .tabela-admin td{border:0.75px solid #999;background:#ffffcc;padding:0.8mm 1.5mm;font-size:9pt;vertical-align:bottom}
+        .tabela-admin{width:100%;border-collapse:collapse;margin:2mm 0 0;table-layout:fixed;border:0.75px solid #999}
+        .tabela-admin td{border-top:0.75px solid #999;border-bottom:0.75px solid #999;background:#ffffcc;padding:0.8mm 1.5mm;font-size:9pt;vertical-align:bottom}
         .tabela-admin td.negrito{font-weight:700}
+        .tabela-admin td.div{border-right:0.75px solid #999}
         .tabela-admin .legenda{display:block;font-size:6pt;color:#808080;line-height:1.3}
         .cabecalho-topo{position:relative;min-height:15mm}
         .logo-casan{position:absolute;top:-2mm;right:0;height:15mm;width:auto}
@@ -1209,9 +1210,9 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
             <tbody>
               <tr>
                 <td>Cidade :</td>
-                <td rowspan="2" class="centro">${escapar(cabecalho.cidade) || ""}</td>
+                <td rowspan="2" class="centro div">${escapar(cabecalho.cidade) || ""}</td>
                 <td></td><td>Obra:</td>
-                <td colspan="2" class="centro">${escapar(cabecalho.frenteObra) || ""}</td>
+                <td colspan="2" class="centro div">${escapar(cabecalho.frenteObra) || ""}</td>
                 <td>Parte da Obra:</td>
                 <td></td><td></td><td></td><td></td>
               </tr>
@@ -1219,29 +1220,29 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                 <td></td>
                 <td></td>
                 <td>Início:</td>
-                <td class="centro">${escapar(cabecalho.inicio) || ""}</td>
-                <td class="centro">Prefixo</td><td class="centro">Razão</td><td class="centro">Código</td>
-                <td class="centro">NDO</td><td class="centro">Análise</td><td class="centro">No Terceiros</td>
+                <td class="centro div">${escapar(cabecalho.inicio) || ""}</td>
+                <td class="centro div">Prefixo</td><td class="centro div">Razão</td><td class="centro div">Código</td>
+                <td class="centro div">NDO</td><td class="centro div">Análise</td><td class="centro">No Terceiros</td>
               </tr>
               <tr>
                 <td class="negrito">Empreiteira:</td>
-                <td></td><td></td>
+                <td class="div"></td><td></td>
                 <td>Término:</td>
-                <td class="centro">${escapar(cabecalho.termino) || ""}</td>
-                <td></td>
-                <td class="centro">${escapar(cabecalho.razao)}</td>
-                <td></td><td></td><td></td><td></td>
+                <td class="centro div">${escapar(cabecalho.termino) || ""}</td>
+                <td class="div"></td>
+                <td class="centro div">${escapar(cabecalho.razao)}</td>
+                <td class="div"></td><td class="div"></td><td class="div"></td><td></td>
               </tr>
               <tr>
                 <td></td>
-                <td>${escapar(cabecalho.empreiteira)}</td>
+                <td class="div">${escapar(cabecalho.empreiteira)}</td>
                 <td></td>
                 <td>${celulaLegenda("Contrato", cabecalho.contratoEoc)}</td>
-                <td></td>
-                <td class="centro">${celulaLegenda("% Obra Civil", "")}</td>
-                <td class="centro">${celulaLegenda("% Material", "")}</td>
-                <td class="centro">${celulaLegenda("Fatura", "")}</td>
-                <td class="centro">${celulaLegenda("Medição", cabecalho.ndo)}</td>
+                <td class="div"></td>
+                <td class="centro div">${celulaLegenda("% Obra Civil", "")}</td>
+                <td class="centro div">${celulaLegenda("% Material", "")}</td>
+                <td class="centro div">${celulaLegenda("Fatura", "")}</td>
+                <td class="centro div">${celulaLegenda("Medição", cabecalho.ndo)}</td>
                 <td colspan="2" class="centro">${celulaLegenda("Mês/Ano", mesAnoAnalise(cabecalho.analiseData))}</td>
               </tr>
             </tbody>
@@ -1358,12 +1359,38 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         ext: { width: 38, height: 42 },
       });
 
-      // Linhas 4-7: bloco administrativo (fundo amarelo-claro FFFFCC e
-      // borda fina em todo o bloco, igual ao original).
-      aplicarEmFaixa(4, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
-      aplicarEmFaixa(5, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
-      aplicarEmFaixa(6, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
-      aplicarEmFaixa(7, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
+      // Linhas 4-7: bloco administrativo (fundo amarelo-claro FFFFCC em
+      // todo o bloco). As bordas internas NÃO são uniformes — o arquivo
+      // oficial "junta" visualmente alguns campos (ex.: "Cidade :" com o
+      // valor, "Início:" com a data, "Empreiteira:" com "LA FORTE",
+      // "Contrato" com "EOC .../2026") simplesmente omitindo a linha
+      // divisória entre eles, igual a imagem que a usuária marcou com
+      // caixas pretas em 09/12/2026 (conferido também linha a linha nas
+      // réguas do PDF oficial).
+      aplicarEmFaixa(4, 1, 11, { fill: FILL_ADMIN });
+      aplicarEmFaixa(5, 1, 11, { fill: FILL_ADMIN });
+      aplicarEmFaixa(6, 1, 11, { fill: FILL_ADMIN });
+      aplicarEmFaixa(7, 1, 11, { fill: FILL_ADMIN });
+
+      // colunasComDivisoria: os números das colunas (1-11) depois das quais
+      // existe uma linha vertical visível naquela linha do boletim. Uma
+      // coluna que não aparece nem antes nem depois de uma divisória fica
+      // "junta" com a vizinha (sem borda entre elas).
+      const aplicarBordasLinhaAdmin = (linha, colunasComDivisoria) => {
+        for (let col = 1; col <= 11; col += 1) {
+          const celula = planilha.getCell(linha, col);
+          celula.border = {
+            top: { style: "hair" },
+            bottom: { style: "hair" },
+            left: col === 1 || colunasComDivisoria.includes(col - 1) ? { style: "hair" } : undefined,
+            right: col === 11 || colunasComDivisoria.includes(col) ? { style: "hair" } : undefined,
+          };
+        }
+      };
+      aplicarBordasLinhaAdmin(4, [2, 6]); // Cidade: | valor — Parte da Obra:
+      aplicarBordasLinhaAdmin(5, [2, 5, 6, 7, 8, 9, 10]); // Início: + data ficam juntos
+      aplicarBordasLinhaAdmin(6, [2, 5, 6, 7, 8, 9, 10]); // Término: + data ficam juntos
+      aplicarBordasLinhaAdmin(7, [2, 5, 6, 7, 8, 9]); // Contrato/EOC juntos; Mês/Ano (J:K) juntos
 
       planilha.mergeCells(4, 2, 5, 2); // B4:B5 — cidade
       planilha.mergeCells(4, 5, 4, 6); // E4:F4 — frente/obra (conferido de novo no arquivo real
