@@ -1030,71 +1030,100 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       const escapar = (valor) =>
         String(valor ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+      // Formato "contábil" igual ao arquivo real (sem "R$", zero aparece
+      // como "-") — a planilha oficial da CASAN nunca usa símbolo de moeda,
+      // só número puro (conferido célula a célula em 09/12/2026).
+      const formatarNumeroContabil = (valor, casas = 2) => {
+        const numero = Number(valor) || 0;
+        if (numero === 0) return "-";
+        return new Intl.NumberFormat("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas }).format(numero);
+      };
+
       const tituloMedicao = escapar(rotuloMedicao(medicaoSelecionada));
       const dataGeracao = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date());
       const cabecalho = obterCabecalhoBoletim();
 
-      // Estrutura de 11 colunas do boletim oficial da CASAN, conferida
-      // célula a célula nas planilhas de referência (coluna A a K):
-      // Código / Serviços / Un. / Preço Unitário / Previsto (Quant. e
-      // Custo) / Realização no Período (Quant. e Custo) / Quant.
-      // Acumulada (Anterior e Atual) / Custo Acumulado — sem coluna de
-      // "% executado" (isso é só da tela de edição do app).
-      //
-      // As categorias (ex.: "CANTEIRO DE OBRAS") entram como linhas de
-      // cabeçalho dentro da MESMA tabela, intercaladas com os itens, na
-      // ordem exata em que aparecem no arquivo oficial — não como
-      // subtítulos de tabelas separadas, e sem subtotal por seção (o
-      // arquivo oficial não soma por categoria, só o total geral no fim).
+      // Larguras das 11 colunas (A-K), nas mesmas proporções medidas célula a
+      // célula no arquivo real (ver exportarMedicaoExcel) — sem isso as
+      // colunas ficariam todas do mesmo tamanho e a coluna B (Serviços,
+      // 38% da largura real) ficaria estreita demais.
+      const colgroupBoletim = `<colgroup>
+        <col style="width:4.6%"><col style="width:38.1%"><col style="width:2.5%">
+        <col style="width:5.6%"><col style="width:5.8%"><col style="width:10.5%">
+        <col style="width:5.8%"><col style="width:7.5%"><col style="width:5.8%">
+        <col style="width:6.2%"><col style="width:7.5%">
+      </colgroup>`;
+
+      // Estrutura de 11 colunas do boletim oficial da CASAN, reproduzida
+      // como uma grade A-K igual à planilha (mesmas mesclagens, mesmas
+      // células em branco, mesmo destaque cinza/amarelo nas colunas que a
+      // CASAN espera que a LA FORTE preencha) — conferida célula a célula
+      // no arquivo real "Medição_01_-_Florianopolis_contrato_1551.xls" em
+      // 09/12/2026, para o PDF sair visualmente igual ao Excel/ao oficial,
+      // não só com os mesmos dados.
       const linhasTabela = gruposMedicao
         .flatMap((grupo) => [
           ...grupo.linhasCabecalho.map(
-            (linha) =>
-              `<tr class="cabecalho-secao"><th colspan="11" style="font-weight:${
-                linha.negrito ? 700 : 400
-              }">${escapar(linha.texto)}</th></tr>`
+            (linha) => `<tr>
+                <td></td>
+                <td class="negrito-secao" style="font-weight:${linha.negrito ? 700 : 400}">${escapar(linha.texto)}</td>
+                <td></td><td></td><td></td>
+                <td class="num">-</td>
+                <td class="entrada-periodo"></td>
+                <td class="num">-</td>
+                <td></td>
+                <td class="num entrada-atual">-</td>
+                <td class="num">-</td>
+              </tr>`
           ),
           ...grupo.calculos.map(
             (calc) => `<tr>
-                <td>${escapar(calc.item.codigo || "—")}</td>
+                <td>${escapar(calc.item.codigo || "")}</td>
                 <td>${escapar(calc.item.descricao)}</td>
-                <td class="num">${escapar(calc.item.unidade || "—")}</td>
-                <td class="num">${escapar(formatarMoeda(calc.item.valor_unitario))}</td>
-                <td class="num">${escapar(formatarNumero(calc.item.quantidade_contratada, 4))}</td>
-                <td class="num">${escapar(formatarMoeda(calc.valorTotalItem))}</td>
-                <td class="num">${escapar(formatarNumero(calc.quantidadeNestaMedicao, 4))}</td>
-                <td class="num">${escapar(formatarMoeda(calc.valorNestaMedicao))}</td>
-                <td class="num">${escapar(formatarNumero(calc.acumuladaAnterior, 4))}</td>
-                <td class="num">${escapar(formatarNumero(calc.acumuladaAtual, 4))}</td>
-                <td class="num">${escapar(formatarMoeda(calc.valorAcumuladoAtual))}</td>
+                <td class="centro">${escapar(calc.item.unidade || "")}</td>
+                <td class="num">${escapar(formatarNumeroContabil(calc.item.valor_unitario))}</td>
+                <td class="num">${escapar(formatarNumeroContabil(calc.item.quantidade_contratada))}</td>
+                <td class="num">${escapar(formatarNumeroContabil(calc.valorTotalItem))}</td>
+                <td class="num entrada-periodo">${escapar(formatarNumeroContabil(calc.quantidadeNestaMedicao))}</td>
+                <td class="num">${escapar(formatarNumeroContabil(calc.valorNestaMedicao))}</td>
+                <td class="num">${escapar(formatarNumeroContabil(calc.acumuladaAnterior))}</td>
+                <td class="num entrada-atual">${escapar(formatarNumeroContabil(calc.acumuladaAtual))}</td>
+                <td class="num">${escapar(formatarNumeroContabil(calc.valorAcumuladoAtual))}</td>
               </tr>`
           ),
         ])
         .join("");
 
       const tabelaPrincipal = `<table class="tabela-secao">
+        ${colgroupBoletim}
         <thead>
           <tr>
-            <th rowspan="2">Código</th><th rowspan="2">Serviços</th><th rowspan="2">Un.</th><th rowspan="2">Preço<br/>Unitário</th>
-            <th colspan="2">Previsto</th><th colspan="2">Realização no Período</th><th colspan="2">Quant. Acumulada</th><th rowspan="2">Custo<br/>Acumulado</th>
+            <td></td><td></td><td></td>
+            <td class="centro">Preço</td>
+            <td colspan="2" class="centro">Previsto</td>
+            <td colspan="2" class="centro">Realização no Período</td>
+            <td colspan="2" class="centro">Quant. Acumulada</td>
+            <td class="centro">Custo</td>
           </tr>
           <tr>
-            <th>Quant.</th><th>Custo</th><th>Quant.</th><th>Custo</th><th>Anterior</th><th>Atual</th>
+            <td></td><td class="centro">SERVIÇOS</td><td></td><td class="centro">Unitário</td>
+            <td class="centro">Quant.</td><td class="centro">Custo</td><td class="centro">Quant.</td><td class="centro">Custo</td>
+            <td class="centro">Anterior</td><td class="centro">Atual</td><td class="centro">Acumulado</td>
           </tr>
         </thead>
         <tbody>${linhasTabela}</tbody>
         <tfoot>
           <tr class="subtotal-secao">
             <td colspan="5">TOTAL PREVISTO DA ATA:</td>
-            <td class="num">${escapar(formatarMoeda(totalOrcamento))}</td>
+            <td class="num">${escapar(formatarNumeroContabil(totalOrcamento))}</td>
             <td></td>
-            <td class="num">${escapar(formatarMoeda(totalMedicaoAtual))}</td>
+            <td class="num">${escapar(formatarNumeroContabil(totalMedicaoAtual))}</td>
             <td colspan="2"></td>
-            <td class="num">${escapar(formatarMoeda(totalAcumuladoAtual))}</td>
+            <td class="num">${escapar(formatarNumeroContabil(totalAcumuladoAtual))}</td>
           </tr>
           ${
             valorContrato != null
-              ? `<tr class="subtotal-secao"><td colspan="4">Contrato Retirada da ATA (R$):</td><td class="num">${escapar(formatarMoeda(valorContrato))}</td><td colspan="6"></td></tr>`
+              ? `<tr class="subtotal-secao"><td colspan="4">Contrato Retirada da ATA (R$):</td><td class="num">${escapar(formatarNumeroContabil(valorContrato))}</td><td colspan="6"></td></tr>`
               : ""
           }
         </tfoot>
@@ -1131,22 +1160,28 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         .join("");
 
       const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Boletim de Medição — ${tituloMedicao}</title><style>
-        *{box-sizing:border-box}html,body{margin:0;color:#111;font-family:Arial,Helvetica,sans-serif}
-        .toolbar{position:sticky;top:0;z-index:2;padding:10px;text-align:center;background:#f1f5f9;border-bottom:1px solid #cbd5e1}
+        *{box-sizing:border-box}html,body{margin:0;color:#111;font-family:"Times New Roman",Times,serif}
+        .toolbar{position:sticky;top:0;z-index:2;padding:10px;text-align:center;background:#f1f5f9;border-bottom:1px solid #cbd5e1;font-family:Arial,Helvetica,sans-serif}
         .toolbar button{padding:10px 18px;border:0;border-radius:6px;background:#176b76;color:#fff;font-weight:700;font-size:14px;cursor:pointer}
         .pagina{width:296mm;min-height:210mm;padding:12mm;margin:16px auto;background:#fff;box-shadow:0 2px 14px #0002}
-        h1{font-size:15pt;margin:0 0 1mm;text-align:center}
-        .subtitulo{font-size:9.5pt;color:#555;margin:0 0 2mm;text-align:center}
-        .info-contrato{font-size:10pt;margin:0 0 6mm;text-align:center}
-        .tabela-cabecalho-boletim{border:0;margin:3mm 0}
-        .tabela-cabecalho-boletim td{border:0;font-size:9pt;padding:0.8mm 2mm}
-        h2{font-size:12pt;margin:10mm 0 3mm}
-        table{width:100%;border-collapse:collapse;font-size:8pt;margin-bottom:4mm}
-        th,td{border:1px solid #c7d1da;padding:1.6mm 1.8mm;text-align:left}
-        th{background:#eef2f5;font-size:7.3pt;text-transform:uppercase}
-        .cabecalho-secao th{background:#176b76;color:#fff;font-size:8.8pt;text-transform:none}
-        .subtotal-secao td{background:#f0f4f3;font-weight:700}
+        h1{font-size:14pt;font-weight:700;color:#808080;margin:0;text-align:left}
+        .subtitulo{font-size:11pt;font-weight:700;color:#808080;margin:0;text-align:left}
+        .info-contrato{font-size:8.5pt;color:#666;margin:1mm 0 2mm;text-align:left;font-family:Arial,Helvetica,sans-serif}
+        .tabela-admin{width:100%;border-collapse:collapse;margin:2mm 0 0;table-layout:fixed}
+        .tabela-admin td{border:0.75px solid #999;background:#ffffcc;padding:0.8mm 1.5mm;font-size:9pt;vertical-align:bottom}
+        .tabela-admin td.negrito{font-weight:700}
+        h2{font-size:12pt;margin:6mm 0 2mm}
+        table{width:100%;border-collapse:collapse;font-size:8pt;margin-bottom:4mm;table-layout:fixed}
+        .tabela-secao td,.tabela-memorial td{border:1px solid #000;padding:1mm 1.5mm;text-align:left;vertical-align:bottom}
+        .tabela-secao thead td{background:#ffffcc;text-align:center;vertical-align:bottom}
+        .tabela-memorial thead td{font-weight:700}
+        .tabela-memorial th{border:1px solid #000;padding:1mm 1.5mm;text-align:left;font-weight:700;background:#eef2f5;font-family:Arial,Helvetica,sans-serif;font-size:7.5pt}
+        .tabela-memorial .cabecalho-secao th{background:#d9d9d9;font-size:8.8pt}
+        .subtotal-secao td{font-weight:700;border-top:2px solid #000}
         .num{text-align:right;white-space:nowrap}
+        .centro{text-align:center}
+        .entrada-periodo{background:#e3e3e3}
+        .entrada-atual{background:#ffff00}
         @page{size:A4 landscape;margin:0}
         @media print{.toolbar{display:none!important}.pagina{margin:0;box-shadow:none;width:auto;min-height:0}}
       </style></head><body>
@@ -1155,29 +1190,42 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
           <h1>BOLETIM DE MEDIÇÃO</h1>
           <p class="subtitulo">COMPANHIA CATARINENSE DE ÁGUAS E SANEAMENTO</p>
           <p class="subtitulo">DIRETORIA DE EXPANSÃO / GERÊNCIA DE CONSTRUÇÃO / DIVISÃO DE PROGRAMAÇÃO E CONTROLE</p>
-          <table class="tabela-cabecalho-boletim">
+          <table class="tabela-admin">
+            ${colgroupBoletim}
             <tbody>
               <tr>
-                <td><strong>Cidade :</strong> ${escapar(cabecalho.cidade) || "—"}</td><td></td>
-                <td>${escapar(cabecalho.frenteObra) || "—"}</td><td></td><td></td>
-                <td><strong>Parte da Obra:</strong></td>
+                <td>Cidade :</td>
+                <td rowspan="2" class="centro">${escapar(cabecalho.cidade) || ""}</td>
+                <td></td><td></td>
+                <td colspan="2" class="centro">${escapar(cabecalho.frenteObra) || ""}</td>
+                <td>Parte da Obra:</td>
+                <td></td><td></td><td></td><td></td>
               </tr>
               <tr>
-                <td></td><td></td><td></td>
-                <td><strong>Início:</strong> ${escapar(cabecalho.inicio) || "—"}</td>
-                <td><strong>Prefixo</strong></td><td><strong>Razão</strong></td><td><strong>Código</strong></td>
-                <td><strong>NDO</strong></td><td><strong>Análise</strong></td><td><strong>No Terceiros</strong></td>
+                <td></td>
+                <td></td>
+                <td>Início:</td>
+                <td class="centro">${escapar(cabecalho.inicio) || ""}</td>
+                <td class="centro">Prefixo</td><td class="centro">Razão</td><td class="centro">Código</td>
+                <td class="centro">NDO</td><td class="centro">Análise</td><td class="centro">No Terceiros</td>
               </tr>
               <tr>
-                <td><strong>Empreiteira:</strong></td><td></td><td></td>
-                <td><strong>Término:</strong> ${escapar(cabecalho.termino) || "—"}</td>
-                <td></td><td>${escapar(cabecalho.razao)}</td>
+                <td class="negrito">Empreiteira:</td>
+                <td></td><td></td>
+                <td>Término:</td>
+                <td class="centro">${escapar(cabecalho.termino) || ""}</td>
+                <td></td>
+                <td class="centro">${escapar(cabecalho.razao)}</td>
+                <td></td><td></td><td></td><td></td>
               </tr>
               <tr>
-                <td></td><td>${escapar(cabecalho.empreiteira)}</td><td></td>
+                <td></td>
+                <td>${escapar(cabecalho.empreiteira)}</td>
+                <td></td>
                 <td>${escapar(cabecalho.contratoEoc)}</td>
-                <td></td><td></td><td></td>
-                <td>${escapar(cabecalho.ndo)}</td><td>${escapar(cabecalho.analise)}</td>
+                <td></td><td></td><td></td><td></td>
+                <td class="centro">${escapar(cabecalho.ndo)}</td>
+                <td colspan="2" class="centro">${escapar(cabecalho.analise)}</td>
               </tr>
             </tbody>
           </table>
