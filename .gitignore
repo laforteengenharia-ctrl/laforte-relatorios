@@ -95,3 +95,7 @@ vite.config.ts.timestamp-*
 
 # VS Code
 .vscode-test
+
+# Pasta onde os arquivos entregues pelo Claude (bundles de atualização,
+# scripts, etc.) são salvos — não faz parte do código do projeto.
+Claude outputs/
