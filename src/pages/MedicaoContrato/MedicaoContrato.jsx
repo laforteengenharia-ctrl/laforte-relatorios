@@ -989,7 +989,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       parteDaObra: "",
       empreiteira: "LA FORTE ENGENHARIA",
       contratoNumero: String(contratoSelecionado?.numero || ""),
-      contratoEoc: contratoSelecionado?.numero ? `EOC${contratoSelecionado.numero}/${anoContrato}` : "",
+      contratoEoc: contratoSelecionado?.numero ? `EOC ${contratoSelecionado.numero}/${anoContrato}` : "",
       inicio: medicaoSelecionada?.data_inicio ? formatarData(medicaoSelecionada.data_inicio) : "",
       termino: medicaoSelecionada?.data_fim ? formatarData(medicaoSelecionada.data_fim) : "",
       // Versões em Date (em vez de texto já formatado) só para a exportação
@@ -1224,18 +1224,22 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         views: [{ state: "frozen", ySplit: 9 }],
       });
 
+      // Larguras conferidas de novo célula a célula no arquivo real
+      // "Medição_01_-_Florianopolis_contrato_1551.xls" em 09/12/2026 (a
+      // coluna F, em especial, é bem mais larga no arquivo oficial do que o
+      // que havíamos medido antes).
       planilha.columns = [
-        { width: 9 }, // A Código
-        { width: 58 }, // B Serviços
-        { width: 5 }, // C Unidade
-        { width: 10 }, // D Preço Unitário
-        { width: 9 }, // E Previsto Quant.
-        { width: 12 }, // F Previsto Custo
-        { width: 11 }, // G Realização Quant.
-        { width: 12 }, // H Realização Custo
-        { width: 9 }, // I Quant. Acum. Anterior
-        { width: 9 }, // J Quant. Acum. Atual
-        { width: 12 }, // K Custo Acumulado
+        { width: 7.1 }, // A Código
+        { width: 59.4 }, // B Serviços
+        { width: 3.9 }, // C Unidade
+        { width: 8.7 }, // D Preço Unitário
+        { width: 9.1 }, // E Previsto Quant.
+        { width: 16.4 }, // F Previsto Custo
+        { width: 9.1 }, // G Realização Quant.
+        { width: 11.7 }, // H Realização Custo
+        { width: 9.1 }, // I Quant. Acum. Anterior
+        { width: 9.7 }, // J Quant. Acum. Atual
+        { width: 11.7 }, // K Custo Acumulado
       ];
 
       const FONTE_TITULO = { name: "Times New Roman", size: 11, bold: true, color: { argb: "FF808080" } };
@@ -1243,7 +1247,16 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       const FONTE_ADMIN_NEGRITO = { name: "Times New Roman", size: 9, bold: true };
       const FONTE_TABELA = { name: "Times New Roman", size: 8 };
       const FILL_ADMIN = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFCC" } };
-      const FORMATO_NUMERO = "#,##0.00";
+      // As duas colunas que a CASAN espera que a LA FORTE preencha a cada
+      // medição ("Realização no Período Quant." e "Quant. Acumulada Atual")
+      // vêm destacadas em cinza-claro e amarelo no arquivo oficial (conferido
+      // em "Medição_01_-_Florianopolis_contrato_1551.xls" em 09/12/2026) —
+      // um aviso visual de "preencha aqui", igual em toda a tabela de itens.
+      const FILL_ENTRADA_PERIODO = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE3E3E3" } };
+      const FILL_ENTRADA_ATUAL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFF00" } };
+      // Formato contábil igual ao arquivo oficial: valor zero aparece como
+      // "-" em vez de "0,00" (conferido célula a célula no mesmo arquivo).
+      const FORMATO_NUMERO = '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)';
       const FORMATO_DATA = "dd/mm/yy";
       const bordaCompleta = (estilo) => ({ top: { style: estilo }, left: { style: estilo }, bottom: { style: estilo }, right: { style: estilo } });
 
@@ -1275,14 +1288,16 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       aplicarEmFaixa(7, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
 
       planilha.mergeCells(4, 2, 5, 2); // B4:B5 — cidade
-      planilha.mergeCells(4, 4, 4, 6); // D4:F4 — frente/obra
+      planilha.mergeCells(4, 5, 4, 6); // E4:F4 — frente/obra (conferido de novo no arquivo real
+      // "Medição_01_-_Florianopolis_contrato_1551.xls" em 09/12/2026: a mesclagem começa em E, não
+      // em D — D4 fica em branco, só serve de respiro visual entre a cidade e o valor da frente/obra)
       planilha.mergeCells(7, 10, 7, 11); // J7:K7 — análise
 
       planilha.getCell(4, 1).value = "Cidade :";
       planilha.getCell(4, 2).value = cabecalho.cidade;
       planilha.getCell(4, 2).alignment = { horizontal: "center", vertical: "bottom", wrapText: true };
-      planilha.getCell(4, 4).value = cabecalho.frenteObra;
-      planilha.getCell(4, 4).alignment = { horizontal: "center", vertical: "bottom" };
+      planilha.getCell(4, 5).value = cabecalho.frenteObra;
+      planilha.getCell(4, 5).alignment = { horizontal: "center", vertical: "bottom" };
       planilha.getCell(4, 7).value = "Parte da Obra:";
 
       planilha.getCell(5, 4).value = "Início:";
@@ -1359,12 +1374,24 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       let linhaAtual = 11;
       gruposMedicao.forEach((grupo) => {
         grupo.linhasCabecalho.forEach((linha) => {
-          planilha.mergeCells(linhaAtual, 2, linhaAtual, 11);
+          // Conferido de novo no arquivo real em 09/12/2026: a linha de
+          // categoria NÃO é uma única célula mesclada de B a K — só a coluna
+          // B tem o texto; as colunas F/H/J/K ficam com "0" (que aparece como
+          // "-" no formato contábil, igual ao arquivo oficial) e G/J mantêm o
+          // mesmo destaque cinza/amarelo das linhas de item.
+          aplicarEmFaixa(linhaAtual, 1, 11, { border: bordaCompleta("thin"), font: FONTE_TABELA });
           const celula = planilha.getCell(linhaAtual, 2);
           celula.value = linha.texto;
           celula.font = linha.negrito ? { ...FONTE_TABELA, bold: true } : FONTE_TABELA;
           celula.alignment = { horizontal: "left", vertical: "top", wrapText: true };
-          aplicarEmFaixa(linhaAtual, 1, 11, { border: bordaCompleta("thin") });
+          [6, 8, 10, 11].forEach((col) => {
+            const celulaZero = planilha.getCell(linhaAtual, col);
+            celulaZero.value = 0;
+            celulaZero.numFmt = FORMATO_NUMERO;
+            celulaZero.alignment = { horizontal: "right", vertical: "bottom" };
+          });
+          planilha.getCell(linhaAtual, 7).fill = FILL_ENTRADA_PERIODO;
+          planilha.getCell(linhaAtual, 10).fill = FILL_ENTRADA_ATUAL;
           linhaAtual += 1;
         });
 
@@ -1389,6 +1416,10 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
             celula.alignment = col === 2 ? { horizontal: "left", vertical: "top", wrapText: true } : { horizontal: col === 1 || col === 3 ? "center" : "right", vertical: "bottom", wrapText: true };
             if (col >= 4) celula.numFmt = FORMATO_NUMERO;
           }
+          // Destaque cinza/amarelo nas duas colunas que a CASAN espera que a
+          // LA FORTE preencha a cada medição (ver FILL_ENTRADA_PERIODO acima).
+          linhaPlanilha.getCell(7).fill = FILL_ENTRADA_PERIODO;
+          linhaPlanilha.getCell(10).fill = FILL_ENTRADA_ATUAL;
           linhaAtual += 1;
         });
       });
