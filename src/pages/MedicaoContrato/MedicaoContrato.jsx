@@ -6,6 +6,7 @@ import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
 import MedicaoMemorial from "./MedicaoMemorial";
+import { LOGO_CASAN_BASE64 } from "./logoCasan";
 
 // =====================================================
 // FORMATAÇÃO
@@ -1039,6 +1040,14 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         return new Intl.NumberFormat("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas }).format(numero);
       };
 
+      // Legenda pequena cinza + valor, na mesma célula (duas linhas) — os
+      // campos "Contrato/% Obra Civil/% Material/Fatura/Medição/Mês-Ano" do
+      // boletim oficial da CASAN (conferido no PDF com a logomarca em
+      // 09/12/2026).
+      const celulaLegenda = (legenda, valor) => `<span class="legenda">${escapar(legenda)}</span>${escapar(valor || "")}`;
+      const mesAnoAnalise = (data) =>
+        data ? new Intl.DateTimeFormat("pt-BR", { month: "long", year: "2-digit" }).format(data).replace(" de ", "-") : "";
+
       const tituloMedicao = escapar(rotuloMedicao(medicaoSelecionada));
       const dataGeracao = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date());
       const cabecalho = obterCabecalhoBoletim();
@@ -1098,7 +1107,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         ${colgroupBoletim}
         <thead>
           <tr>
-            <td></td><td></td><td></td>
+            <td rowspan="2" class="centro">Código</td><td></td><td rowspan="2" class="centro">un</td>
             <td class="centro">Preço</td>
             <td colspan="2" class="centro">Previsto</td>
             <td colspan="2" class="centro">Realização no Período</td>
@@ -1106,7 +1115,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
             <td class="centro">Custo</td>
           </tr>
           <tr>
-            <td></td><td class="centro">SERVIÇOS</td><td></td><td class="centro">Unitário</td>
+            <td class="centro">SERVIÇOS</td><td class="centro">Unitário</td>
             <td class="centro">Quant.</td><td class="centro">Custo</td><td class="centro">Quant.</td><td class="centro">Custo</td>
             <td class="centro">Anterior</td><td class="centro">Atual</td><td class="centro">Acumulado</td>
           </tr>
@@ -1170,6 +1179,9 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         .tabela-admin{width:100%;border-collapse:collapse;margin:2mm 0 0;table-layout:fixed}
         .tabela-admin td{border:0.75px solid #999;background:#ffffcc;padding:0.8mm 1.5mm;font-size:9pt;vertical-align:bottom}
         .tabela-admin td.negrito{font-weight:700}
+        .tabela-admin .legenda{display:block;font-size:6pt;color:#808080;line-height:1.3}
+        .cabecalho-topo{position:relative}
+        .logo-casan{position:absolute;top:0;right:0;width:17mm;height:auto}
         h2{font-size:12pt;margin:6mm 0 2mm}
         table{width:100%;border-collapse:collapse;font-size:8pt;margin-bottom:4mm;table-layout:fixed}
         .tabela-secao td,.tabela-memorial td{border:1px solid #000;padding:1mm 1.5mm;text-align:left;vertical-align:bottom}
@@ -1187,16 +1199,19 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       </style></head><body>
         <div class="toolbar"><button type="button" onclick="window.print()">Imprimir / Salvar como PDF</button></div>
         <section class="pagina">
-          <h1>BOLETIM DE MEDIÇÃO</h1>
-          <p class="subtitulo">COMPANHIA CATARINENSE DE ÁGUAS E SANEAMENTO</p>
-          <p class="subtitulo">DIRETORIA DE EXPANSÃO / GERÊNCIA DE CONSTRUÇÃO / DIVISÃO DE PROGRAMAÇÃO E CONTROLE</p>
+          <div class="cabecalho-topo">
+            <img class="logo-casan" src="data:image/png;base64,${LOGO_CASAN_BASE64}" alt="CASAN" />
+            <h1>BOLETIM DE MEDIÇÃO</h1>
+            <p class="subtitulo">COMPANHIA CATARINENSE DE ÁGUAS E SANEAMENTO</p>
+            <p class="subtitulo">DIRETORIA DE EXPANSÃO / GERÊNCIA DE CONSTRUÇÃO / DIVISÃO DE PROGRAMAÇÃO E CONTROLE</p>
+          </div>
           <table class="tabela-admin">
             ${colgroupBoletim}
             <tbody>
               <tr>
                 <td>Cidade :</td>
                 <td rowspan="2" class="centro">${escapar(cabecalho.cidade) || ""}</td>
-                <td></td><td></td>
+                <td></td><td>Obra:</td>
                 <td colspan="2" class="centro">${escapar(cabecalho.frenteObra) || ""}</td>
                 <td>Parte da Obra:</td>
                 <td></td><td></td><td></td><td></td>
@@ -1222,10 +1237,13 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
                 <td></td>
                 <td>${escapar(cabecalho.empreiteira)}</td>
                 <td></td>
-                <td>${escapar(cabecalho.contratoEoc)}</td>
-                <td></td><td></td><td></td><td></td>
-                <td class="centro">${escapar(cabecalho.ndo)}</td>
-                <td colspan="2" class="centro">${escapar(cabecalho.analise)}</td>
+                <td>${celulaLegenda("Contrato", cabecalho.contratoEoc)}</td>
+                <td></td>
+                <td class="centro">${celulaLegenda("% Obra Civil", "")}</td>
+                <td class="centro">${celulaLegenda("% Material", "")}</td>
+                <td class="centro">${celulaLegenda("Fatura", "")}</td>
+                <td class="centro">${celulaLegenda("Medição", cabecalho.ndo)}</td>
+                <td colspan="2" class="centro">${celulaLegenda("Mês/Ano", mesAnoAnalise(cabecalho.analiseData))}</td>
               </tr>
             </tbody>
           </table>
@@ -1293,6 +1311,11 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       const FONTE_TITULO = { name: "Times New Roman", size: 11, bold: true, color: { argb: "FF808080" } };
       const FONTE_ADMIN = { name: "Times New Roman", size: 9 };
       const FONTE_ADMIN_NEGRITO = { name: "Times New Roman", size: 9, bold: true };
+      // Legenda pequena e cinza que acompanha, na mesma célula (texto em
+      // duas linhas), os campos "Contrato/% Obra Civil/% Material/Fatura/
+      // Medição/Mês-Ano" da linha 7 do boletim oficial — conferida no PDF
+      // que a CASAN emite (com a logomarca) em 09/12/2026.
+      const FONTE_LEGENDA = { name: "Times New Roman", size: 7, color: { argb: "FF808080" } };
       const FONTE_TABELA = { name: "Times New Roman", size: 8 };
       const FILL_ADMIN = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFCC" } };
       // As duas colunas que a CASAN espera que a LA FORTE preencha a cada
@@ -1328,6 +1351,15 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         celula.font = FONTE_TITULO;
       });
 
+      // Logomarca da CASAN no canto superior direito, igual ao arquivo
+      // oficial (extraída do próprio PDF que a CASAN gera — a mesma
+      // posição: sobre as linhas de título, alinhada à coluna K).
+      const idImagemLogo = workbook.addImage({ base64: LOGO_CASAN_BASE64, extension: "png" });
+      planilha.addImage(idImagemLogo, {
+        tl: { col: 10.2, row: 0.1 },
+        ext: { width: 62, height: 69 },
+      });
+
       // Linhas 4-7: bloco administrativo (fundo amarelo-claro FFFFCC e
       // borda fina em todo o bloco, igual ao original).
       aplicarEmFaixa(4, 1, 11, { fill: FILL_ADMIN, border: bordaCompleta("hair") });
@@ -1344,6 +1376,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       planilha.getCell(4, 1).value = "Cidade :";
       planilha.getCell(4, 2).value = cabecalho.cidade;
       planilha.getCell(4, 2).alignment = { horizontal: "center", vertical: "bottom", wrapText: true };
+      planilha.getCell(4, 4).value = "Obra:";
       planilha.getCell(4, 5).value = cabecalho.frenteObra;
       planilha.getCell(4, 5).alignment = { horizontal: "center", vertical: "bottom" };
       planilha.getCell(4, 7).value = "Parte da Obra:";
@@ -1366,14 +1399,37 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       planilha.getCell(6, 7).alignment = { horizontal: "center", vertical: "bottom" };
 
       planilha.getCell(7, 2).value = cabecalho.empreiteira;
-      planilha.getCell(7, 4).value = cabecalho.contratoEoc;
-      if (cabecalho.ndo) planilha.getCell(7, 9).value = Number(cabecalho.ndo) || cabecalho.ndo;
-      planilha.getCell(7, 9).alignment = { horizontal: "center", vertical: "bottom" };
-      if (cabecalho.analiseData) {
-        planilha.getCell(7, 10).value = cabecalho.analiseData;
-        planilha.getCell(7, 10).numFmt = "[$-416]mmmm\\-yy;@";
-      }
-      planilha.getCell(7, 10).alignment = { horizontal: "center", vertical: "bottom" };
+      planilha.getRow(7).height = 26; // duas linhas (legenda + valor) nas células abaixo
+
+      // Célula com legenda pequena cinza na primeira linha e o valor
+      // embaixo (ex.: "Contrato" / "EOC 1551/2026") — formato de rich text
+      // porque a legenda e o valor têm tamanhos de fonte diferentes.
+      const celulaComLegenda = (linha, coluna, legenda, valor, alinhamento) => {
+        const celula = planilha.getCell(linha, coluna);
+        celula.value = {
+          richText: [
+            { font: FONTE_LEGENDA, text: legenda + "\n" },
+            { font: FONTE_ADMIN, text: valor || "" },
+          ],
+        };
+        celula.alignment = { horizontal: alinhamento || "left", vertical: "bottom", wrapText: true };
+        celula.font = FONTE_ADMIN;
+      };
+
+      celulaComLegenda(7, 4, "Contrato", cabecalho.contratoEoc, "left");
+      celulaComLegenda(7, 6, "% Obra Civil", "", "center");
+      celulaComLegenda(7, 7, "% Material", "", "center");
+      celulaComLegenda(7, 8, "Fatura", "", "center");
+      celulaComLegenda(7, 9, "Medição", cabecalho.ndo ? String(Number(cabecalho.ndo) || cabecalho.ndo) : "", "center");
+      celulaComLegenda(
+        7,
+        10,
+        "Mês/Ano",
+        cabecalho.analiseData
+          ? new Intl.DateTimeFormat("pt-BR", { month: "long", year: "2-digit" }).format(cabecalho.analiseData).replace(" de ", "-")
+          : "",
+        "center"
+      );
 
       for (let linha = 4; linha <= 7; linha += 1) {
         for (let col = 1; col <= 11; col += 1) {
@@ -1383,11 +1439,16 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
       }
 
       // Linhas 8-9: cabeçalho de colunas em 2 linhas — igual ao arquivo
-      // oficial, as colunas A (Código), C (Unidade) e B na linha 8 ficam
-      // EM BRANCO (só "SERVIÇOS" aparece, na linha 9); não é omissão.
+      // oficial. "Código" (A) e "un" (C) ficam centralizados verticalmente
+      // nas duas linhas (mesclagem vertical, conferido no PDF com a
+      // logomarca em 09/12/2026); só B (SERVIÇOS) fica na linha 9.
+      planilha.mergeCells(8, 1, 9, 1); // A8:A9 — Código
+      planilha.mergeCells(8, 3, 9, 3); // C8:C9 — un
       planilha.mergeCells(8, 5, 8, 6); // E8:F8 — Previsto
       planilha.mergeCells(8, 7, 8, 8); // G8:H8 — Realização no Período
       planilha.mergeCells(8, 9, 8, 10); // I8:J8 — Quant. Acumulada
+      planilha.getCell(8, 1).value = "Código";
+      planilha.getCell(8, 3).value = "un";
       planilha.getCell(8, 4).value = "Preço";
       planilha.getCell(8, 5).value = "Previsto";
       planilha.getCell(8, 7).value = "Realização no Período";
