@@ -3,6 +3,8 @@ import { supabase } from "../../services/supabase";
 import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
+import GraficoPizza from "../../components/GraficoPizza/GraficoPizza";
+import { montarFatiasPizza } from "../../components/GraficoPizza/graficoPizzaUtils";
 import "./CustosContrato.css";
 
 // Precisa ficar em sincronia com a mesma lista em CustosFrente.jsx,
@@ -108,152 +110,10 @@ function formatarPeriodo(medicao) {
 }
 
 // ------------------------------------------------------------------
-// Gráfico de pizza — mesma lógica/paleta do CustosFrente.jsx (duplicado
-// de propósito aqui, como já é feito com CATEGORIAS_CUSTO em outros
-// arquivos deste projeto, para não depender de exportar peças internas
-// de um componente já grande). Qualquer ajuste de paleta/regra deve ser
-// replicado nos dois lugares.
+// Gráfico de pizza — componente compartilhado com GestaoCustos.jsx e
+// CustosFrente.jsx, em src/components/GraficoPizza (até 10/12/2026 essa
+// lógica estava triplicada nos três arquivos).
 // ------------------------------------------------------------------
-
-const CORES_GRAFICO_PIZZA = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
-const COR_OUTROS_GRAFICO_PIZZA = "#898781";
-const MAX_FATIAS_GRAFICO_PIZZA = 8;
-
-function corTextoDaFatiaPizza(cor) {
-  return cor === "#eda100" ? "#17140a" : "#fff";
-}
-
-// Por padrão a lista final (fatias + legenda) fica ordenada da maior para a
-// menor — faz sentido em "Por categoria"/"Por frente", onde não existe uma
-// ordem natural. Já em "Por medição" a ordem natural é cronológica (o
-// `grupos` recebido já vem nessa ordem), então passar `preservarOrdem: true`
-// mantém essa ordem em vez de reordenar por valor.
-function montarFatiasPizza(grupos, totalGeral, opcoes = {}) {
-  const preservarOrdem = Boolean(opcoes.preservarOrdem);
-
-  const comValor = grupos
-    .filter((grupo) => grupo.subtotal > 0)
-    .map((grupo, indiceEstavel) => ({ chave: grupo.chave, titulo: grupo.titulo, valor: grupo.subtotal, indiceEstavel }));
-
-  let combinadas;
-  if (comValor.length <= MAX_FATIAS_GRAFICO_PIZZA) {
-    combinadas = comValor;
-  } else {
-    const chavesPrincipais = new Set(
-      [...comValor].sort((a, b) => b.valor - a.valor).slice(0, MAX_FATIAS_GRAFICO_PIZZA - 1).map((item) => item.chave)
-    );
-    const resto = comValor.filter((item) => !chavesPrincipais.has(item.chave));
-    combinadas = [
-      ...comValor.filter((item) => chavesPrincipais.has(item.chave)),
-      {
-        chave: "outros-grafico-pizza",
-        titulo: "Outros (" + resto.length + ")",
-        valor: resto.reduce((soma, item) => soma + item.valor, 0),
-        indiceEstavel: null,
-      },
-    ];
-  }
-
-  const comCor = combinadas.map((fatia) => ({
-    ...fatia,
-    cor: fatia.indiceEstavel == null ? COR_OUTROS_GRAFICO_PIZZA : CORES_GRAFICO_PIZZA[fatia.indiceEstavel % CORES_GRAFICO_PIZZA.length],
-  }));
-
-  return preservarOrdem ? comCor : comCor.sort((a, b) => b.valor - a.valor);
-}
-
-function pontoNoCirculoPizza(centro, raio, anguloGraus) {
-  const anguloRad = ((anguloGraus - 90) * Math.PI) / 180;
-  return { x: centro + raio * Math.cos(anguloRad), y: centro + raio * Math.sin(anguloRad) };
-}
-
-function caminhoDaFatiaPizza(centro, raio, anguloInicial, anguloFinal) {
-  if (anguloFinal - anguloInicial >= 359.99) {
-    const p1 = pontoNoCirculoPizza(centro, raio, anguloInicial);
-    const p2 = pontoNoCirculoPizza(centro, raio, anguloInicial + 180);
-    return `M ${p1.x} ${p1.y} A ${raio} ${raio} 0 1 1 ${p2.x} ${p2.y} A ${raio} ${raio} 0 1 1 ${p1.x} ${p1.y} Z`;
-  }
-  const inicio = pontoNoCirculoPizza(centro, raio, anguloInicial);
-  const fim = pontoNoCirculoPizza(centro, raio, anguloFinal);
-  const arcoGrande = anguloFinal - anguloInicial > 180 ? 1 : 0;
-  return `M ${centro} ${centro} L ${inicio.x} ${inicio.y} A ${raio} ${raio} 0 ${arcoGrande} 1 ${fim.x} ${fim.y} Z`;
-}
-
-function GraficoPizzaContrato({ fatias, totalGeral, rotuloVisualizacao }) {
-  const [fatiaEmFoco, setFatiaEmFoco] = useState(null);
-  const centro = 110;
-  const raio = 100;
-
-  let anguloAcumulado = 0;
-  const fatiasComAngulo = fatias.map((fatia) => {
-    const anguloInicial = anguloAcumulado;
-    anguloAcumulado += (totalGeral > 0 ? fatia.valor / totalGeral : 0) * 360;
-    return { ...fatia, anguloInicial, anguloFinal: anguloAcumulado };
-  });
-
-  if (!fatias.length) {
-    return <p className="custos-contrato-info">Nenhum valor para exibir no gráfico ainda.</p>;
-  }
-
-  // Com muitos itens (até 8, já que montarFatiasPizza limita as fatias),
-  // a legenda fica mais fácil de ler dividida em colunas em vez de uma
-  // lista única bem comprida.
-  const colunasLegenda = fatiasComAngulo.length >= 6 ? 2 : 1;
-  const linhasPorColuna = Math.ceil(fatiasComAngulo.length / colunasLegenda);
-
-  return (
-    <div className="custos-contrato-pizza">
-      <svg viewBox="0 0 220 220" role="img" aria-label={"Gráfico de pizza: distribuição dos custos por " + rotuloVisualizacao} className="custos-contrato-pizza-svg">
-        {fatiasComAngulo.map((fatia) => {
-          const emFoco = fatiaEmFoco === fatia.chave;
-          const anguloMeio = (fatia.anguloInicial + fatia.anguloFinal) / 2;
-          const participacao = totalGeral > 0 ? fatia.valor / totalGeral : 0;
-          const pontoRotulo = pontoNoCirculoPizza(centro, raio * 0.66, anguloMeio);
-          return (
-            <g key={fatia.chave} onMouseEnter={() => setFatiaEmFoco(fatia.chave)} onMouseLeave={() => setFatiaEmFoco(null)}>
-              <path
-                d={caminhoDaFatiaPizza(centro, raio, fatia.anguloInicial, fatia.anguloFinal)}
-                fill={fatia.cor}
-                stroke="#fff"
-                strokeWidth={2}
-                opacity={fatiaEmFoco && !emFoco ? 0.55 : 1}
-              >
-                <title>{fatia.titulo + ": " + formatarMoeda(fatia.valor) + " (" + percentual(totalGeral, fatia.valor) + ")"}</title>
-              </path>
-              {participacao >= 0.06 && (
-                <text x={pontoRotulo.x} y={pontoRotulo.y} textAnchor="middle" dominantBaseline="middle" fill={corTextoDaFatiaPizza(fatia.cor)} className="custos-contrato-pizza-rotulo" pointerEvents="none">
-                  {percentual(totalGeral, fatia.valor)}
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
-
-      <ul
-        className="custos-contrato-pizza-legenda"
-        style={{
-          gridTemplateColumns: `repeat(${colunasLegenda}, minmax(190px, max-content))`,
-          gridTemplateRows: `repeat(${linhasPorColuna}, auto)`,
-          gridAutoFlow: "column",
-        }}
-      >
-        {fatiasComAngulo.map((fatia) => (
-          <li
-            key={fatia.chave}
-            className={fatiaEmFoco === fatia.chave ? "em-foco" : ""}
-            onMouseEnter={() => setFatiaEmFoco(fatia.chave)}
-            onMouseLeave={() => setFatiaEmFoco(null)}
-          >
-            <span className="custos-contrato-pizza-marcador" style={{ background: fatia.cor }} aria-hidden="true" />
-            <span className="custos-contrato-pizza-legenda-titulo">{fatia.titulo}</span>
-            <span className="custos-contrato-pizza-legenda-valores">{percentual(totalGeral, fatia.valor)} · {formatarMoeda(fatia.valor)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 // ------------------------------------------------------------------
 // Busca os lançamentos de custo de UMA frente na mesma API (Apps Script)
@@ -630,10 +490,14 @@ export default function CustosContrato({ contratoSelecionado, voltar, abrirCusto
               <h3 className="custos-contrato-grafico-titulo">
                 Distribuição por {visualizacao === "frente" ? "frente" : visualizacao === "categoria" ? "categoria" : "medição"}
               </h3>
-              <GraficoPizzaContrato
+              <GraficoPizza
                 fatias={fatiasPizza}
                 totalGeral={totalGeral}
                 rotuloVisualizacao={visualizacao === "frente" ? "frente" : visualizacao === "categoria" ? "categoria" : "medição"}
+                formatarMoeda={formatarMoeda}
+                percentual={percentual}
+                classePrefix="custos-contrato-pizza"
+                classeMensagemVazia="custos-contrato-info"
               />
 
               {visualizacao === "frente" ? (
