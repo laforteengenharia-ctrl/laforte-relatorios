@@ -188,7 +188,9 @@ export default function Frentes({
 
     const { data, error } = await supabase
       .from("frentes")
-      .select("*")
+      .select(
+        "id, contrato_id, nome, descricao, ordem, drive_pasta_id, drive_caminho, created_at, updated_at, status, situacao"
+      )
       .eq("contrato_id", Number(contratoId))
       .order("ordem", { ascending: true });
 

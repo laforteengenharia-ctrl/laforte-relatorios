@@ -103,7 +103,9 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     setErroItens("");
     const { data, error } = await supabase
       .from("contrato_itens")
-      .select("*")
+      .select(
+        "id, contrato_id, ordem, descricao, unidade, quantidade_contratada, valor_unitario, created_at, codigo, secao"
+      )
       .eq("contrato_id", contratoId)
       .order("ordem", { ascending: true });
 
@@ -817,7 +819,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   async function buscarMemorialParaExportar(medicaoId) {
     const { data: blocosData, error: erroBlocos } = await supabase
       .from("medicao_memorial_blocos")
-      .select("*")
+      .select("id, medicao_id, ordem, titulo, colunas, created_at")
       .eq("medicao_id", medicaoId)
       .order("ordem", { ascending: true });
     if (erroBlocos) throw erroBlocos;
@@ -827,7 +829,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     if (idsBlocos.length > 0) {
       const { data, error } = await supabase
         .from("medicao_memorial_linhas")
-        .select("*")
+        .select("id, bloco_id, ordem, rotulo, valores, created_at")
         .in("bloco_id", idsBlocos)
         .order("ordem", { ascending: true });
       if (error) throw error;

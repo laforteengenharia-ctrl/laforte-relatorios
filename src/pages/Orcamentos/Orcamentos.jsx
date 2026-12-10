@@ -353,7 +353,9 @@ function OrcamentosConteudo() {
     setCarregandoItensOrcamento(true);
     const { data, error } = await supabase
       .from("orcamento_itens")
-      .select("*")
+      .select(
+        "id, orcamento_id, ordem, descricao, unidade, quantidade, valor_unitario, created_at, grupo, memoria_calculo"
+      )
       .eq("orcamento_id", orcamento.id)
       .order("ordem", { ascending: true });
 

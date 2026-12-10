@@ -58,8 +58,14 @@ export default function Configuracoes() {
     setErro("");
     try {
       const [respostaFuncionarios, respostaEmpreiteiros] = await Promise.all([
-        supabase.from("funcionarios").select("*").order("nome", { ascending: true }),
-        supabase.from("empreiteiros").select("*").order("nome", { ascending: true }),
+        supabase
+          .from("funcionarios")
+          .select("id, nome, cpf, funcao, salario, custo_empresa, observacoes, ativo, created_at")
+          .order("nome", { ascending: true }),
+        supabase
+          .from("empreiteiros")
+          .select("id, nome, funcao, salario, valor_diarista, valor_quinzena, observacoes, ativo, created_at")
+          .order("nome", { ascending: true }),
       ]);
       if (respostaFuncionarios.error) throw respostaFuncionarios.error;
       if (respostaEmpreiteiros.error) throw respostaEmpreiteiros.error;

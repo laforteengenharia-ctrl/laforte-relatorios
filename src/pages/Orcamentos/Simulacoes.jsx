@@ -372,8 +372,16 @@ export default function Simulacoes() {
     setCarregandoItensSimulacao(true);
 
     const [respostaItens, respostaImpostos] = await Promise.all([
-      supabase.from("simulacao_itens").select("*").eq("simulacao_id", simulacao.id).order("ordem", { ascending: true }),
-      supabase.from("simulacao_impostos").select("*").eq("simulacao_id", simulacao.id).order("ordem", { ascending: true }),
+      supabase
+        .from("simulacao_itens")
+        .select("id, simulacao_id, tipo, ordem, descricao, unidade, quantidade, valor_unitario, created_at")
+        .eq("simulacao_id", simulacao.id)
+        .order("ordem", { ascending: true }),
+      supabase
+        .from("simulacao_impostos")
+        .select("id, simulacao_id, ordem, nome, percentual, created_at")
+        .eq("simulacao_id", simulacao.id)
+        .order("ordem", { ascending: true }),
     ]);
 
     if (respostaItens.error) {

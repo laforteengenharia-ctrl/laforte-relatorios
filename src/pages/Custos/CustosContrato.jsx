@@ -173,7 +173,9 @@ export default function CustosContrato({ contratoSelecionado, voltar, abrirCusto
 
       const { data, error } = await supabase
         .from("frentes")
-        .select("*")
+        .select(
+          "id, contrato_id, nome, descricao, ordem, drive_pasta_id, drive_caminho, created_at, updated_at, status, situacao"
+        )
         .eq("contrato_id", Number(contratoSelecionado.id))
         .order("ordem", { ascending: true });
 

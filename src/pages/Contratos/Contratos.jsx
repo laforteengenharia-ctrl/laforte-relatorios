@@ -96,7 +96,9 @@ export default function Contratos({ abrirContrato }) {
 
     const { data, error } = await supabase
       .from("contratos")
-      .select("*")
+      .select(
+        "id, numero, nome, cliente, descricao, status, drive_pasta_id, drive_caminho, created_at, updated_at, cidade, uf, valor_contrato"
+      )
       .order("id", { ascending: false });
 
     if (error) {
