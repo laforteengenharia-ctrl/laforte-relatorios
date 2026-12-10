@@ -145,23 +145,6 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     setCarregandoMedicoes(false);
   }
 
-  useEffect(() => {
-    carregarItens();
-    carregarMedicoes();
-    carregarValorContrato();
-    setMedicaoSelecionadaId("");
-    setMedicoesLancadas(new Set());
-    setAbaAtiva("ata");
-    setSubAbaMedicao("planilha");
-    setTermoBusca("");
-    setEditandoValorContrato(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contratoId]);
-
-  // =====================================================
-  // CARREGAR / SALVAR O VALOR DO CONTRATO (cabeçalho financeiro)
-  // =====================================================
-
   async function carregarValorContrato() {
     if (!contratoId) {
       setValorContrato(null);
@@ -183,6 +166,23 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     }
     setCarregandoValorContrato(false);
   }
+
+  useEffect(() => {
+    carregarItens();
+    carregarMedicoes();
+    carregarValorContrato();
+    setMedicaoSelecionadaId("");
+    setMedicoesLancadas(new Set());
+    setAbaAtiva("ata");
+    setSubAbaMedicao("planilha");
+    setTermoBusca("");
+    setEditandoValorContrato(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contratoId]);
+
+  // =====================================================
+  // EDIÇÃO/SALVAMENTO DO VALOR DO CONTRATO (cabeçalho financeiro)
+  // =====================================================
 
   function iniciarEdicaoValorContrato() {
     setValorContratoInput(valorContrato != null ? String(valorContrato) : "");

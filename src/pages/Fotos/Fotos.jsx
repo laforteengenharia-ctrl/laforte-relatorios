@@ -306,14 +306,6 @@ export default function Fotos({
     setFotoAmpliada,
   ] = useState(null);
 
-  // ==========================================================
-  // CARREGAR MEDIÇÕES
-  // ==========================================================
-
-  useEffect(() => {
-    carregarMedicoes();
-  }, [frenteSelecionada?.id]);
-
   async function carregarMedicoes() {
     if (!frenteSelecionada) {
       return;
@@ -389,6 +381,14 @@ export default function Fotos({
       setCarregandoMedicoes(false);
     }
   }
+
+  // ==========================================================
+  // CARREGAR MEDIÇÕES
+  // ==========================================================
+
+  useEffect(() => {
+    carregarMedicoes();
+  }, [frenteSelecionada?.id]);
 
   // ==========================================================
   // ABRIR FOTOS DA MEDIÇÃO

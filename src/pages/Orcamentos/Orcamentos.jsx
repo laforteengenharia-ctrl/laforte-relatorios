@@ -557,13 +557,12 @@ function OrcamentosConteudo() {
     const itensComValor = itensOrcamento.map((item) => ({ ...item, valorTotalItem: item.quantidade * item.valor_unitario }));
     const totalGeralItens = itensComValor.reduce((soma, item) => soma + item.valorTotalItem, 0);
     const ordenados = [...itensComValor].sort((a, b) => b.valorTotalItem - a.valorTotalItem);
-    let acumulado = 0;
-    return ordenados.map((item, indice) => {
+    return ordenados.reduce((lista, item, indice) => {
       const participacao = totalGeralItens > 0 ? item.valorTotalItem / totalGeralItens : 0;
-      acumulado += participacao;
+      const acumulado = (lista.length > 0 ? lista[lista.length - 1].acumulado : 0) + participacao;
       const classe = acumulado <= 0.8 ? "A" : acumulado <= 0.95 ? "B" : "C";
-      return { ...item, posicao: indice + 1, participacao, acumulado, classe };
-    });
+      return [...lista, { ...item, posicao: indice + 1, participacao, acumulado, classe }];
+    }, []);
   }, [itensOrcamento]);
 
   // =====================================================

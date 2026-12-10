@@ -49,12 +49,11 @@ export default function GraficoPizza({
   const centro = 110;
   const raio = 100;
 
-  let anguloAcumulado = 0;
-  const fatiasComAngulo = fatias.map((fatia) => {
-    const anguloInicial = anguloAcumulado;
-    anguloAcumulado += (totalGeral > 0 ? fatia.valor / totalGeral : 0) * 360;
-    return { ...fatia, anguloInicial, anguloFinal: anguloAcumulado };
-  });
+  const fatiasComAngulo = fatias.reduce((lista, fatia) => {
+    const anguloInicial = lista.length > 0 ? lista[lista.length - 1].anguloFinal : 0;
+    const anguloFinal = anguloInicial + (totalGeral > 0 ? fatia.valor / totalGeral : 0) * 360;
+    return [...lista, { ...fatia, anguloInicial, anguloFinal }];
+  }, []);
 
   if (!fatias.length) {
     return <p className={classeMensagemVazia}>{mensagemVazia}</p>;
