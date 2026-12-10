@@ -4,6 +4,7 @@ import "./Medicoes.css";
 import FotoAmpliada from "./components/FotoAmpliada";
 import ModalFotos from "./components/ModalFotos";
 import ModalEdicaoMedicao from "./components/ModalEdicaoMedicao";
+import ModalRevisaoRelatorioFinal from "./components/ModalRevisaoRelatorioFinal";
 import { supabase } from "../../services/supabase";
 import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
@@ -79,15 +80,31 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
   const cacheImagensRef = useRef(new Map());
 
   // ===================================================
-  // RELATÓRIO FOTOGRÁFICO COMPLETO DO CONTRATO (junta as fotos de todas as
-  // medições já feitas, organizadas por frente) — pedido do usuário em
+  // RELATÓRIO FOTOGRÁFICO FINAL DO CONTRATO (junta as fotos de todas as
+  // medições já feitas, organizadas por frente, com capa, descritivo dos
+  // serviços executados e quadro-resumo por medição) — pedido original em
   // 08/12/2026: "quando é finalizado um contrato é solicitado um relatório
   // fotográfico completo [...] juntar todos os relatórios realizados do
-  // contrato em um só, mas cada frente com suas obras".
+  // contrato em um só, mas cada frente com suas obras". Em 10/12/2026 o
+  // usuário mostrou um relatório final que já produz manualmente para a
+  // CASAN (com capa, descritivo dos serviços por medição e quadro-resumo) e
+  // pediu pra ver se o app conseguiria produzir algo parecido, mantendo o
+  // agrupamento por frente já existente. O descritivo de cada medição pode
+  // ser gerado como RASCUNHO por IA (a partir das legendas das fotos já
+  // salvas) numa Edge Function própria (gerar-descritivo-relatorio) — mas só
+  // entra no relatório depois de revisado/editado pelo usuário numa tela
+  // própria (ModalRevisaoRelatorioFinal), já que é um documento técnico que
+  // vai para a fiscalização do contratante.
   // ===================================================
 
-  const [gerandoRelatorioCompleto, setGerandoRelatorioCompleto] = useState(false);
-  const [progressoRelatorioCompleto, setProgressoRelatorioCompleto] = useState("");
+  const [carregandoRelatorioFinal, setCarregandoRelatorioFinal] = useState(false);
+  const [progressoRelatorioFinal, setProgressoRelatorioFinal] = useState("");
+  const [modalDescritivoAberto, setModalDescritivoAberto] = useState(false);
+  const [dadosRelatorioFinal, setDadosRelatorioFinal] = useState(null);
+  const [rascunhosPorMedicao, setRascunhosPorMedicao] = useState({});
+  const [gerandoRascunhoIA, setGerandoRascunhoIA] = useState(false);
+  const [salvandoRelatorioFinal, setSalvandoRelatorioFinal] = useState(false);
+  const [erroModalDescritivo, setErroModalDescritivo] = useState("");
 
   // =====================================================
   // CARREGAR CONTRATOS
@@ -1471,8 +1488,11 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
     return { data: todasAsLinhas, error: null };
   }
 
-  async function gerarRelatorioCompletoContrato() {
-    if (!contratoIdContexto || gerandoRelatorioCompleto) return;
+  // Busca as fotos salvas + as frentes envolvidas e abre a tela de revisão
+  // do descritivo (ModalRevisaoRelatorioFinal) — só depois de confirmada ali
+  // é que o Word é efetivamente gerado (gerarWordRelatorioFinal).
+  async function abrirRelatorioFinal() {
+    if (!contratoIdContexto || carregandoRelatorioFinal) return;
 
     const contratoAtual = contratos.find((item) => Number(item.id) === contratoIdContexto);
     const medicoesDoContrato = medicoes.filter((item) => Number(item.contrato_id) === contratoIdContexto);
@@ -1481,13 +1501,8 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
       return;
     }
 
-    const confirmar = window.confirm(
-      `Gerar o relatório fotográfico completo do contrato ${contratoAtual?.numero || ""}, juntando as ${medicoesDoContrato.length} medição(ões) já cadastradas deste contrato, organizado por frente?`
-    );
-    if (!confirmar) return;
-
-    setGerandoRelatorioCompleto(true);
-    setProgressoRelatorioCompleto("Buscando as fotos de cada medição...");
+    setCarregandoRelatorioFinal(true);
+    setErroModalDescritivo("");
 
     try {
       const idsMedicoes = medicoesDoContrato.map((item) => Number(item.id));
@@ -1512,7 +1527,7 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
       const fotosSemLegenda = fotosSalvas.filter((foto) => !foto.legenda?.trim());
       if (fotosSemLegenda.length > 0) {
         throw new Error(
-          `Preencha a legenda de cada foto salva antes de gerar o relatório completo.\n\nFaltam ${fotosSemLegenda.length} legenda(s), em uma ou mais medições.`
+          `Preencha a legenda de cada foto salva antes de gerar o relatório final.\n\nFaltam ${fotosSemLegenda.length} legenda(s), em uma ou mais medições.`
         );
       }
 
@@ -1523,7 +1538,200 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
         .in("id", frenteIds);
       if (erroFrentesRelatorio) throw erroFrentesRelatorio;
 
-      const medicaoPorId = new Map(medicoesDoContrato.map((item) => [Number(item.id), item]));
+      const medicoesOrdenadas = [...medicoesDoContrato].sort(
+        (a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0)
+      );
+      const rascunhosIniciais = {};
+      medicoesOrdenadas.forEach((medicaoItem) => {
+        rascunhosIniciais[medicaoItem.id] = {
+          titulo: medicaoItem.relatorio_final_titulo || "",
+          descritivo: medicaoItem.relatorio_final_descritivo || "",
+        };
+      });
+
+      setDadosRelatorioFinal({
+        contratoAtual,
+        medicoesOrdenadas,
+        fotosSalvas,
+        frentesRelatorio: frentesRelatorio || [],
+      });
+      setRascunhosPorMedicao(rascunhosIniciais);
+      setModalDescritivoAberto(true);
+    } catch (erro) {
+      console.error("Erro ao preparar o relatório fotográfico final:", erro);
+      alert(`Não foi possível preparar o relatório final.\n\n${erro.message || ""}`);
+    } finally {
+      setCarregandoRelatorioFinal(false);
+    }
+  }
+
+  function atualizarRascunhoMedicao(medicaoId, campo, valor) {
+    setRascunhosPorMedicao((atual) => ({
+      ...atual,
+      [medicaoId]: { ...(atual[medicaoId] || {}), [campo]: valor },
+    }));
+  }
+
+  // Chama a Edge Function gerar-descritivo-relatorio (OpenAI, a partir das
+  // legendas das fotos já salvas em cada medição) e preenche o rascunho das
+  // medições pedidas em rascunhosPorMedicao — sem sobrescrever o que o
+  // usuário já tiver digitado nas medições NÃO incluídas em `idsParaGerar`.
+  async function gerarRascunhoComIA(idsParaGerar) {
+    if (!dadosRelatorioFinal || gerandoRascunhoIA) return;
+
+    setGerandoRascunhoIA(true);
+    setErroModalDescritivo("");
+
+    try {
+      const { data: sessaoAtual } = await supabase.auth.getSession();
+      const tokenAcesso = sessaoAtual?.session?.access_token;
+      if (!tokenAcesso) throw new Error("Sua sessão expirou. Faça login novamente para continuar.");
+
+      const legendasPorMedicao = new Map();
+      dadosRelatorioFinal.fotosSalvas.forEach((foto) => {
+        const medicaoId = Number(foto.medicao_id);
+        const lista = legendasPorMedicao.get(medicaoId) || [];
+        lista.push(foto.legenda);
+        legendasPorMedicao.set(medicaoId, lista);
+      });
+
+      const medicoesParaEnviar = dadosRelatorioFinal.medicoesOrdenadas
+        .filter((medicaoItem) => idsParaGerar.includes(medicaoItem.id))
+        .map((medicaoItem) => ({
+          id: String(medicaoItem.id),
+          numero: medicaoItem.numero,
+          legendas: legendasPorMedicao.get(Number(medicaoItem.id)) || [],
+        }))
+        .filter((medicaoItem) => medicaoItem.legendas.length > 0);
+
+      if (!medicoesParaEnviar.length) {
+        throw new Error("Nenhuma das medições selecionadas tem fotos com legenda.");
+      }
+
+      const { data: resposta, error: erroFuncao } = await supabase.functions.invoke("gerar-descritivo-relatorio", {
+        body: {
+          contrato: {
+            numero: dadosRelatorioFinal.contratoAtual?.numero,
+            nome: dadosRelatorioFinal.contratoAtual?.nome,
+          },
+          medicoes: medicoesParaEnviar,
+        },
+        headers: { Authorization: `Bearer ${tokenAcesso}` },
+      });
+
+      if (erroFuncao) {
+        let mensagem = erroFuncao.message || "Não foi possível gerar o rascunho com IA.";
+        try {
+          const corpoErro = await erroFuncao.context?.json?.();
+          if (corpoErro?.error) mensagem = corpoErro.error;
+        } catch {
+          // Resposta sem corpo JSON legível — mantém a mensagem padrão acima.
+        }
+        throw new Error(mensagem);
+      }
+      if (resposta?.error) throw new Error(resposta.error);
+
+      setRascunhosPorMedicao((atual) => {
+        const novo = { ...atual };
+        (resposta?.medicoes || []).forEach((item) => {
+          const atualDaMedicao = novo[item.id] || {};
+          novo[item.id] = {
+            titulo: item.titulo || atualDaMedicao.titulo || "",
+            descritivo: item.descritivo || atualDaMedicao.descritivo || "",
+          };
+        });
+        return novo;
+      });
+    } catch (erro) {
+      console.error("Erro ao gerar rascunho com IA:", erro);
+      setErroModalDescritivo(erro.message || "Não foi possível gerar o rascunho com IA.");
+    } finally {
+      setGerandoRascunhoIA(false);
+    }
+  }
+
+  function fecharModalDescritivo() {
+    if (gerandoRascunhoIA || salvandoRelatorioFinal) return;
+    setModalDescritivoAberto(false);
+    setDadosRelatorioFinal(null);
+    setRascunhosPorMedicao({});
+    setErroModalDescritivo("");
+  }
+
+  // Salva as edições (título + descritivo) em `medicoes` — só grava quem
+  // realmente mudou — e então gera e baixa o Word do relatório final.
+  async function salvarEGerarRelatorioFinal() {
+    if (!dadosRelatorioFinal || salvandoRelatorioFinal) return;
+    const { contratoAtual, medicoesOrdenadas, fotosSalvas, frentesRelatorio } = dadosRelatorioFinal;
+
+    const semTitulo = medicoesOrdenadas.filter((medicaoItem) => !rascunhosPorMedicao[medicaoItem.id]?.titulo?.trim());
+    if (semTitulo.length > 0) {
+      setErroModalDescritivo("Preencha (ou gere com IA) o título de cada medição antes de continuar.");
+      return;
+    }
+
+    setSalvandoRelatorioFinal(true);
+    setErroModalDescritivo("");
+
+    try {
+      const medicoesParaAtualizar = medicoesOrdenadas.filter((medicaoItem) => {
+        const rascunho = rascunhosPorMedicao[medicaoItem.id] || {};
+        return (
+          (rascunho.titulo?.trim() || "") !== (medicaoItem.relatorio_final_titulo || "") ||
+          (rascunho.descritivo?.trim() || "") !== (medicaoItem.relatorio_final_descritivo || "")
+        );
+      });
+
+      for (const medicaoItem of medicoesParaAtualizar) {
+        const rascunho = rascunhosPorMedicao[medicaoItem.id] || {};
+        const { error: erroUpdate } = await supabase
+          .from("medicoes")
+          .update({
+            relatorio_final_titulo: rascunho.titulo?.trim() || null,
+            relatorio_final_descritivo: rascunho.descritivo?.trim() || null,
+          })
+          .eq("id", medicaoItem.id);
+        if (erroUpdate) throw erroUpdate;
+      }
+
+      if (medicoesParaAtualizar.length > 0) {
+        const idsAtualizados = new Set(medicoesParaAtualizar.map((medicaoItem) => medicaoItem.id));
+        setMedicoes((atual) =>
+          atual.map((medicaoItem) =>
+            idsAtualizados.has(medicaoItem.id)
+              ? {
+                  ...medicaoItem,
+                  relatorio_final_titulo: rascunhosPorMedicao[medicaoItem.id]?.titulo?.trim() || null,
+                  relatorio_final_descritivo: rascunhosPorMedicao[medicaoItem.id]?.descritivo?.trim() || null,
+                }
+              : medicaoItem
+          )
+        );
+      }
+
+      const medicoesComDescritivo = medicoesOrdenadas.map((medicaoItem) => ({
+        ...medicaoItem,
+        relatorio_final_titulo: rascunhosPorMedicao[medicaoItem.id]?.titulo?.trim() || "",
+        relatorio_final_descritivo: rascunhosPorMedicao[medicaoItem.id]?.descritivo?.trim() || "",
+      }));
+
+      await gerarWordRelatorioFinal({ contratoAtual, medicoesComDescritivo, fotosSalvas, frentesRelatorio });
+
+      setModalDescritivoAberto(false);
+      setDadosRelatorioFinal(null);
+      setRascunhosPorMedicao({});
+    } catch (erro) {
+      console.error("Erro ao salvar/gerar o relatório final:", erro);
+      setErroModalDescritivo(erro.message || "Não foi possível salvar e gerar o relatório final.");
+    } finally {
+      setSalvandoRelatorioFinal(false);
+    }
+  }
+
+  async function gerarWordRelatorioFinal({ contratoAtual, medicoesComDescritivo, fotosSalvas, frentesRelatorio }) {
+    setProgressoRelatorioFinal("Preparando as fotos...");
+    try {
+      const medicaoPorId = new Map(medicoesComDescritivo.map((item) => [Number(item.id), item]));
       const frentePorId = new Map((frentesRelatorio || []).map((frente) => [Number(frente.id), frente]));
 
       const fotosCompletas = fotosSalvas
@@ -1555,24 +1763,35 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
           };
         });
 
+      const medicoesResumo = medicoesComDescritivo.map((medicaoItem) => ({
+        numero: Number(medicaoItem.numero) || 0,
+        titulo: medicaoItem.relatorio_final_titulo || "",
+        descritivo: medicaoItem.relatorio_final_descritivo || "",
+      }));
+
       const { gerarRelatorioCompletoWord } = await import("../../utils/gerarRelatorioWord");
       const arquivoWord = await gerarRelatorioCompletoWord({
         contratoNumero: contratoAtual?.numero || contratoIdContexto,
         contratoNome: contratoAtual?.nome || "",
+        contratoCliente: contratoAtual?.cliente || "",
+        contratoDescricao: contratoAtual?.descricao || "",
+        contratoCidade: contratoAtual?.cidade || "",
+        contratoUf: contratoAtual?.uf || "",
         frentes: frentesRelatorio || [],
         fotos: fotosCompletas,
+        medicoesResumo,
         logo: LOGO_LA_FORTE,
         simbolo: SIMBOLO_LA_FORTE,
         carregarImagem: (foto) => carregarImagemPeloAppsScript(foto._arquivoDrive),
-        progresso: (atual, total) => setProgressoRelatorioCompleto(`Preparando foto ${atual} de ${total} para o relatório completo...`),
+        progresso: (atual, total) => setProgressoRelatorioFinal(`Preparando foto ${atual} de ${total} para o relatório final...`),
       });
 
       if (arquivoWord.size > 200 * 1024 * 1024) {
-        throw new Error("O relatório completo ficou maior que 200 MB. Isso costuma acontecer em contratos muito longos — avise para vermos como dividir (por período, por exemplo).");
+        throw new Error("O relatório final ficou maior que 200 MB. Isso costuma acontecer em contratos muito longos — avise para vermos como dividir (por período, por exemplo).");
       }
 
-      setProgressoRelatorioCompleto("Preparando o download...");
-      const nomeArquivo = `contrato-${contratoAtual?.numero || contratoIdContexto}-relatorio-fotografico-completo.docx`;
+      setProgressoRelatorioFinal("Preparando o download...");
+      const nomeArquivo = `contrato-${contratoAtual?.numero || contratoIdContexto}-relatorio-fotografico-final.docx`;
       const url = URL.createObjectURL(arquivoWord);
       const link = document.createElement("a");
       link.href = url;
@@ -1582,11 +1801,10 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
       link.remove();
       URL.revokeObjectURL(url);
     } catch (erro) {
-      console.error("Erro ao gerar o relatório fotográfico completo do contrato:", erro);
-      alert(`Não foi possível gerar o relatório completo.\n\n${erro.message || ""}`);
+      console.error("Erro ao gerar o relatório fotográfico final do contrato:", erro);
+      throw erro;
     } finally {
-      setGerandoRelatorioCompleto(false);
-      setProgressoRelatorioCompleto("");
+      setProgressoRelatorioFinal("");
     }
   }
   // Gera um relatório no padrão La Forte usando exclusivamente as fotos
@@ -1837,11 +2055,11 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
             <button
               type="button"
               className="relatorio-completo-btn"
-              onClick={gerarRelatorioCompletoContrato}
-              disabled={gerandoRelatorioCompleto}
-              title="Junta as fotos de todas as medições já cadastradas deste contrato num só Word, organizado por frente — para quando o contrato é finalizado e o relatório fotográfico completo é solicitado."
+              onClick={abrirRelatorioFinal}
+              disabled={carregandoRelatorioFinal}
+              title="Junta as fotos de todas as medições já cadastradas deste contrato num só Word, organizado por frente, com capa e descritivo dos serviços executados — para quando o contrato é finalizado e o relatório fotográfico final é solicitado."
             >
-              {gerandoRelatorioCompleto ? (progressoRelatorioCompleto || "Gerando...") : "📘 Relatório fotográfico completo"}
+              {carregandoRelatorioFinal ? "Preparando..." : "📘 Relatório fotográfico final"}
             </button>
           )}
           <button className="nova-medicao-btn" onClick={novaMedicao}>
@@ -1978,6 +2196,21 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
         fotoAmpliada={fotoAmpliada}
         setFotoAmpliada={setFotoAmpliada}
         tentarUrlAlternativaImagem={tentarUrlAlternativaImagem}
+      />
+
+      {/* MODAL DE REVISÃO DO DESCRITIVO DO RELATÓRIO FINAL */}
+      <ModalRevisaoRelatorioFinal
+        aberto={modalDescritivoAberto}
+        dados={dadosRelatorioFinal}
+        rascunhos={rascunhosPorMedicao}
+        gerandoRascunhoIA={gerandoRascunhoIA}
+        salvando={salvandoRelatorioFinal}
+        progresso={progressoRelatorioFinal}
+        erro={erroModalDescritivo}
+        atualizarRascunho={atualizarRascunhoMedicao}
+        gerarRascunhoComIA={gerarRascunhoComIA}
+        fechar={fecharModalDescritivo}
+        confirmar={salvarEGerarRelatorioFinal}
       />
     </div>
   );

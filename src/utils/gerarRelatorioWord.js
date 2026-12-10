@@ -328,9 +328,9 @@ export async function gerarRelatorioWord({
 }
 
 // =====================================================
-// RELATÓRIO FOTOGRÁFICO COMPLETO DO CONTRATO
+// RELATÓRIO FOTOGRÁFICO FINAL DO CONTRATO
 // =====================================================
-// Pedido do usuário em 08/12/2026: "quando é finalizado um contrato é
+// Pedido original em 08/12/2026: "quando é finalizado um contrato é
 // solicitado um relatório fotográfico completo [...] uma função que junte
 // todos os relatórios realizados do contrato em um só, mas cada frente com
 // suas obras." Ou seja: ao contrário de gerarRelatorioWord (um Word por
@@ -340,15 +340,70 @@ export async function gerarRelatorioWord({
 // medições em ordem — com um rótulo "Medição NN" antes das fotos de cada
 // medição, pra não perder a referência de quando cada etapa foi executada.
 //
+// Em 10/12/2026, a pedido do usuário (que mostrou um relatório final que já
+// produz manualmente para a CASAN), ganhou: uma capa com os dados do
+// contrato, uma seção "1. Apresentação", "2. Descritivo dos serviços
+// executados" (uma subseção por medição, com o título curto + o parágrafo
+// que o usuário revisou em ModalRevisaoRelatorioFinal — nunca gerado aqui,
+// só recebido já pronto), "3. Quadro-resumo por medição" (serviço + faixa de
+// fotos), "4. Considerações finais" e numeração sequencial "Foto NN" nas
+// legendas de "5. Registro fotográfico" (que é a galeria por frente que já
+// existia). A numeração segue a MESMA ordem física em que as fotos aparecem
+// no documento (por frente, depois por medição/ordem) — não a ordem
+// cronológica das medições — porque é nessa ordem que o Word realmente
+// mostra as fotos; por isso a faixa de cada medição no quadro-resumo pode
+// aparecer como vários trechos (ex.: "03, 07, 12 a 15") em contratos com
+// mais de uma frente, em vez de um intervalo único.
+//
 // `fotos` aqui é a união dos `relatorio_fotos` de todas as medições do
 // contrato, cada item já com `medicaoLabel` (ex.: "Medição 03") calculado
 // pelo chamador — este arquivo não sabe nada sobre o formato de rótulo de
 // medição usado no resto do app, só agrupa por esse texto.
+const MESES_PT = [
+  "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+];
+
+function doisDigitos(numero) {
+  return String(numero).padStart(2, "0");
+}
+
+// Recebe os números de foto já atribuídos a UMA medição (podem vir fora de
+// ordem e com repetição, se a mesma foto aparecesse em mais de uma frente —
+// o que não deveria acontecer, mas a função não assume isso) e devolve uma
+// descrição compacta da faixa, juntando trechos contíguos (ex.: [1,2,3,7] →
+// "01 a 03, 07") — função pura, sem dependência de docx, testável isolada.
+export function formatarFaixaFotos(numeros) {
+  const ordenados = [...new Set(numeros)].sort((a, b) => a - b);
+  if (!ordenados.length) return "-";
+  const trechos = [];
+  let inicio = ordenados[0];
+  let anterior = ordenados[0];
+  for (let indice = 1; indice <= ordenados.length; indice += 1) {
+    const atual = ordenados[indice];
+    if (atual === anterior + 1) {
+      anterior = atual;
+      continue;
+    }
+    trechos.push(inicio === anterior ? doisDigitos(inicio) : `${doisDigitos(inicio)} a ${doisDigitos(anterior)}`);
+    if (indice < ordenados.length) {
+      inicio = atual;
+      anterior = atual;
+    }
+  }
+  return trechos.join(", ");
+}
+
 export async function gerarRelatorioCompletoWord({
   contratoNumero,
   contratoNome,
+  contratoCliente = "",
+  contratoDescricao = "",
+  contratoCidade = "",
+  contratoUf = "",
   frentes,
   fotos,
+  medicoesResumo = [],
   carregarImagem,
   logo,
   simbolo,
@@ -364,6 +419,11 @@ export async function gerarRelatorioCompletoWord({
     Paragraph,
     TextRun,
     PageBreak,
+    Table,
+    TableRow,
+    TableCell,
+    WidthType,
+    BorderStyle,
   } = docx;
 
   const frentePorId = new Map(frentes.map((front) => [Number(front.id), front]));
@@ -376,21 +436,174 @@ export async function gerarRelatorioCompletoWord({
     imagens.push({ foto, front: frentePorId.get(Number(foto.frente_id)), image: imagem, formato: imagem.formato });
   }
 
-  // Faixa de medições incluídas, só pra identificação na página de abertura
-  // (ex.: "MEDIÇÕES 01 A 06"); cada frente, dentro de si, já mostra o rótulo
-  // de cada medição antes das fotos correspondentes.
-  const numerosMedicao = [...new Set(fotos.map((foto) => Number(foto.medicaoNumero) || 0))]
-    .filter((numero) => numero > 0)
-    .sort((a, b) => a - b);
-  const tituloMedicoes = numerosMedicao.length === 0
-    ? ""
-    : numerosMedicao.length === 1
-    ? `MEDIÇÃO ${String(numerosMedicao[0]).padStart(2, "0")}`
-    : `MEDIÇÕES ${String(numerosMedicao[0]).padStart(2, "0")} A ${String(numerosMedicao[numerosMedicao.length - 1]).padStart(2, "0")}`;
+  const frentesOrdenadas = [...frentes].sort((a, b) => Number(a.ordem || 0) - Number(b.ordem || 0));
+
+  // Numera as fotos sequencialmente ("Foto 01", "Foto 02"...) na MESMA ordem
+  // física em que a galeria da seção 5 vai mostrá-las (por frente e, dentro
+  // dela, por medição/ordem) — passagem separada da montagem da galeria em
+  // si, só pra atribuir os números e já ir guardando, por medição, a lista
+  // de números recebidos (usada na faixa de fotos do quadro-resumo).
+  let contadorFoto = 0;
+  const numerosPorMedicao = new Map();
+  frentesOrdenadas.forEach((front) => {
+    imagens
+      .filter((item) => Number(item.foto.frente_id) === Number(front.id))
+      .sort((a, b) => {
+        const diffMedicao = (Number(a.foto.medicaoNumero) || 0) - (Number(b.foto.medicaoNumero) || 0);
+        if (diffMedicao !== 0) return diffMedicao;
+        return Number(a.foto.ordem || 0) - Number(b.foto.ordem || 0);
+      })
+      .forEach((item) => {
+        contadorFoto += 1;
+        item.numeroFoto = contadorFoto;
+        const medicaoNumero = Number(item.foto.medicaoNumero) || 0;
+        const lista = numerosPorMedicao.get(medicaoNumero) || [];
+        lista.push(contadorFoto);
+        numerosPorMedicao.set(medicaoNumero, lista);
+      });
+  });
+
+  // ---- Pequenos construtores de parágrafo/tabela, reaproveitados pelas
+  // seções 1 a 4 (texto corrido) e 5 (galeria) abaixo. ----
+  const bordaCelula = { style: BorderStyle.SINGLE, size: 2, color: "CCCCCC" };
+  const bordasCelula = { top: bordaCelula, bottom: bordaCelula, left: bordaCelula, right: bordaCelula };
+  function tituloSecao(texto) {
+    return new Paragraph({ spacing: { before: 400, after: 240 }, children: [new TextRun({ text: texto, bold: true, font: "Arial", size: 26 })] });
+  }
+  function subtituloSecao(texto) {
+    return new Paragraph({ spacing: { before: 300, after: 160 }, children: [new TextRun({ text: texto, bold: true, font: "Arial", size: 22, color: "1F6F78" })] });
+  }
+  function paragrafo(texto) {
+    return new Paragraph({ spacing: { after: 240 }, alignment: AlignmentType.JUSTIFIED, children: [new TextRun({ text: texto, font: "Arial", size: 22 })] });
+  }
+  function celula(texto, cabecalho = false) {
+    return new TableCell({
+      borders: bordasCelula,
+      shading: cabecalho ? { fill: "1F6F78" } : undefined,
+      children: [new Paragraph({
+        children: [new TextRun({ text: texto, font: "Arial", size: 20, bold: cabecalho, color: cabecalho ? "FFFFFF" : undefined })],
+      })],
+    });
+  }
+  function comPrimeiraLetraMinuscula(texto) {
+    return texto.charAt(0).toLocaleLowerCase("pt-BR") + texto.slice(1);
+  }
 
   const children = [];
-  let primeiraPagina = true;
-  const frentesOrdenadas = [...frentes].sort((a, b) => Number(a.ordem || 0) - Number(b.ordem || 0));
+
+  // ---- CAPA ----
+  const numerosMedicaoOrdenados = medicoesResumo
+    .map((medicaoItem) => Number(medicaoItem.numero) || 0)
+    .filter((numero) => numero > 0)
+    .sort((a, b) => a - b);
+  const periodoTexto = numerosMedicaoOrdenados.length === 0
+    ? "-"
+    : numerosMedicaoOrdenados.length === 1
+    ? `${numerosMedicaoOrdenados[0]}ª medição`
+    : `Da ${numerosMedicaoOrdenados[0]}ª à ${numerosMedicaoOrdenados[numerosMedicaoOrdenados.length - 1]}ª medição`;
+  const agora = new Date();
+  // "Responsável técnica" não tem campo próprio no cadastro do contrato — é
+  // sempre a mesma pessoa pela empresa, então por ora fica fixo aqui; avise
+  // se precisar variar por contrato (viraria um campo novo no banco).
+  const responsavelTecnicaPadrao = "Eng.ª Alessandra Forte Nunes";
+  const dataCapaTexto = [contratoCidade, `${MESES_PT[agora.getMonth()]} de ${agora.getFullYear()}`]
+    .filter(Boolean)
+    .join(", ");
+
+  children.push(new Paragraph({
+    spacing: { before: 800, after: 40 },
+    children: [new TextRun({ text: "RELATÓRIO FOTOGRÁFICO FINAL", bold: true, font: "Arial", size: 32 })],
+  }));
+  children.push(new Paragraph({
+    spacing: { after: 700 },
+    children: [new TextRun({ text: "e Descritivo dos Serviços Executados", font: "Arial", size: 24, color: "1F6F78" })],
+  }));
+  [
+    ["Contrato", contratoNumero || "-"],
+    ["Obra", contratoNome || "-"],
+    ["Contratante", contratoCliente || "-"],
+    ["Contratada", "La Forte Engenharia"],
+    ["Objeto", contratoDescricao || "-"],
+    ["Localidade", [contratoCidade, contratoUf].filter(Boolean).join(" / ") || "-"],
+    ["Período", periodoTexto],
+    ["Responsável técnica", responsavelTecnicaPadrao],
+  ].forEach(([rotulo, valor]) => {
+    children.push(new Paragraph({
+      spacing: { after: 160 },
+      children: [
+        new TextRun({ text: `${rotulo}: `, bold: true, font: "Arial", size: 22 }),
+        new TextRun({ text: valor, font: "Arial", size: 22 }),
+      ],
+    }));
+  });
+  if (dataCapaTexto) {
+    children.push(new Paragraph({
+      spacing: { before: 700 },
+      children: [new TextRun({ text: dataCapaTexto, italics: true, font: "Arial", size: 20 })],
+    }));
+  }
+  children.push(new Paragraph({ children: [new PageBreak()] }));
+
+  // ---- 1. APRESENTAÇÃO ----
+  const totalFotosTexto = contadorFoto === 1 ? "1 fotografia" : `${contadorFoto} fotografias`;
+  const totalMedicoesTexto = medicoesResumo.length === 1 ? "1 medição" : `${medicoesResumo.length} medições`;
+  children.push(tituloSecao("1. Apresentação"));
+  children.push(paragrafo(
+    `O presente relatório consolida o registro fotográfico e o descritivo dos serviços executados pela La Forte Engenharia no âmbito do Contrato ${contratoNumero || "-"}` +
+    `${contratoCliente ? `, firmado com a ${contratoCliente}` : ""}` +
+    `${contratoDescricao ? ` para ${comPrimeiraLetraMinuscula(contratoDescricao)}` : ""}.`
+  ));
+  children.push(paragrafo(
+    `O documento reúne, em um único volume, as ${totalFotosTexto} apresentadas nos relatórios fotográficos das ${totalMedicoesTexto} do contrato, acompanhadas da descrição dos serviços realizados.`
+  ));
+
+  // ---- 2. DESCRITIVO DOS SERVIÇOS EXECUTADOS ----
+  // Uma subseção por medição, com o título curto e o parágrafo que o
+  // usuário já revisou/editou em ModalRevisaoRelatorioFinal (gerado como
+  // rascunho por IA ali, ou digitado à mão) — este arquivo só recebe o
+  // texto pronto em `medicoesResumo`, nunca gera nada sozinho.
+  children.push(tituloSecao("2. Descritivo dos serviços executados"));
+  let indiceSubsecao = 0;
+  medicoesResumo.forEach((medicaoItem) => {
+    if (!medicaoItem.titulo && !medicaoItem.descritivo) return;
+    indiceSubsecao += 1;
+    children.push(subtituloSecao(`2.${indiceSubsecao} ${medicaoItem.titulo || `Medição ${doisDigitos(medicaoItem.numero)}`}`));
+    if (medicaoItem.descritivo) children.push(paragrafo(medicaoItem.descritivo));
+  });
+
+  // ---- 3. QUADRO-RESUMO POR MEDIÇÃO ----
+  children.push(tituloSecao("3. Quadro-resumo por medição"));
+  children.push(new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: [
+      new TableRow({ children: [celula("Medição", true), celula("Serviços", true), celula("Fotos", true)] }),
+      ...medicoesResumo.map((medicaoItem) => new TableRow({
+        children: [
+          celula(`${doisDigitos(medicaoItem.numero)}ª`),
+          celula(medicaoItem.titulo || "-"),
+          celula(formatarFaixaFotos(numerosPorMedicao.get(Number(medicaoItem.numero)) || [])),
+        ],
+      })),
+    ],
+  }));
+  children.push(new Paragraph({ spacing: { after: 400 }, children: [] }));
+
+  // ---- 4. CONSIDERAÇÕES FINAIS ----
+  children.push(tituloSecao("4. Considerações finais"));
+  children.push(paragrafo(
+    "Os serviços previstos para o contrato foram executados conforme demonstrado no registro fotográfico a seguir. " +
+    "Os registros fotográficos parciais de cada medição foram previamente encaminhados à fiscalização e estão aqui reunidos para fins de encerramento do contrato."
+  ));
+  children.push(new Paragraph({ children: [new PageBreak()] }));
+
+  // ---- 5. REGISTRO FOTOGRÁFICO ----
+  // Galeria por frente (e, dentro de cada frente, por medição) — mesma
+  // lógica de paginação/layout de antes, sem o antigo recorte da primeira
+  // foto pra "página de abertura": a capa e as seções 1 a 4 já ocupam essa
+  // função, então toda frente (inclusive a primeira) segue o mesmo padrão.
+  children.push(tituloSecao("5. Registro fotográfico"));
+
+  let primeiraPaginaGaleria = true;
   for (const front of frentesOrdenadas) {
     const frontPhotos = imagens
       .filter((item) => Number(item.foto.frente_id) === Number(front.id))
@@ -406,43 +619,13 @@ export async function gerarRelatorioCompletoWord({
     // testada isoladamente.
     const { rows, labelPorLinha, blocoPorLinha } = construirLinhasComRotulosDeMedicao(frontPhotos);
 
-    const primeiraFrenteDoRelatorio = primeiraPagina;
-    // A primeira foto do relatório inteiro sai sozinha na página de abertura,
-    // igual ao relatório por medição — só que aqui o rótulo do bloco dessa
-    // linha (se houver) se perde junto com a foto extraída, exatamente como
-    // o nome da frente também não se repete nessa mesma página.
-    if (primeiraPagina && rows.length) {
-      const fotoUnica = rows[0].shift();
-      if (rows[0].length === 0) rows.shift();
-      children.push(new Paragraph({
-        spacing: { before: 400, after: 600 },
-        children: [new TextRun({ text: "RELATÓRIO FOTOGRÁFICO COMPLETO", font: "Arial", size: 24 })],
-      }));
-      children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `CONTRATO: ${contratoNumero} — ${contratoNome}`, font: "Arial", size: 22 })] }));
-      if (tituloMedicoes) {
-        children.push(new Paragraph({ spacing: { after: 600 }, children: [new TextRun({ text: tituloMedicoes, font: "Arial", size: 22 })] }));
-      }
-      children.push(new Paragraph({
-        spacing: { before: 100, after: 600 },
-        children: [new TextRun({ text: front.nome || "Frente", bold: true, font: "Arial", size: 24 })],
-      }));
-      children.push(criarLinhaFotos([fotoUnica], docx));
-      const legendaInicial = formatarLegendas([fotoUnica.foto.legenda]);
-      if (legendaInicial) {
-        children.push(new Paragraph({
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 600, after: 360 },
-          children: [new TextRun({ text: legendaInicial, bold: true, font: "Arial", size: 20 })],
-        }));
-      }
-      primeiraPagina = false;
-    }
-
     const paginasDeLinhas = paginarPorAltura(rows);
     let start = 0;
     for (const pageRows of paginasDeLinhas) {
-      children.push(new Paragraph({ children: [new PageBreak()] }));
-      if (start === 0 && !primeiraFrenteDoRelatorio) {
+      if (!primeiraPaginaGaleria) {
+        children.push(new Paragraph({ children: [new PageBreak()] }));
+      }
+      if (start === 0) {
         children.push(new Paragraph({
           spacing: { before: 100, after: 600 },
           children: [new TextRun({ text: front.nome || "Frente", bold: true, font: "Arial", size: 24 })],
@@ -475,7 +658,9 @@ export async function gerarRelatorioCompletoWord({
         trecho.linhas.forEach((linha, indice) => {
           children.push(criarLinhaFotos(linha, docx));
           if (indice === 0) {
-            const caption = formatarLegendas(trecho.linhas.flat().map((item) => item.foto.legenda));
+            const caption = formatarLegendas(
+              trecho.linhas.flat().map((item) => `Foto ${doisDigitos(item.numeroFoto)} – ${item.foto.legenda}`)
+            );
             if (caption) {
               children.push(new Paragraph({
                 alignment: AlignmentType.CENTER,
@@ -492,9 +677,19 @@ export async function gerarRelatorioCompletoWord({
       });
 
       start += pageRows.length;
-      primeiraPagina = false;
+      primeiraPaginaGaleria = false;
     }
   }
+
+  // ---- ASSINATURA ----
+  children.push(new Paragraph({ spacing: { before: 1200 }, children: [new TextRun({ text: "_______________________________________", font: "Arial", size: 22 })] }));
+  children.push(new Paragraph({
+    alignment: AlignmentType.LEFT,
+    children: [new TextRun({ text: responsavelTecnicaPadrao, bold: true, font: "Arial", size: 22 })],
+  }));
+  children.push(new Paragraph({
+    children: [new TextRun({ text: "Engenheira Residente — La Forte Engenharia", font: "Arial", size: 20 })],
+  }));
 
   const logoData = lerDataUrl(logo).bytes;
   const simboloData = lerDataUrl(simbolo).bytes;
