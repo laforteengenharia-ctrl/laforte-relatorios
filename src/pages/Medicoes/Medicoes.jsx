@@ -79,6 +79,13 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
   const [selecaoFotoAlterada, setSelecaoFotoAlterada] = useState(false);
   const cacheImagensRef = useRef(new Map());
 
+  // IDs (string) das fotos cuja legenda está sendo gerada por IA agora mesmo
+  // (individualmente); usado só para desabilitar o botão daquela foto.
+  const [gerandoLegendaIds, setGerandoLegendaIds] = useState(() => new Set());
+  const [gerandoLegendasLote, setGerandoLegendasLote] = useState(false);
+  const [progressoLegendasLote, setProgressoLegendasLote] = useState(null);
+  const [erroLegendasIA, setErroLegendasIA] = useState("");
+
   // ===================================================
   // RELATÓRIO FOTOGRÁFICO FINAL DO CONTRATO (junta as fotos de todas as
   // medições já feitas, organizadas por frente, com capa, descritivo dos
@@ -817,6 +824,131 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
         [id]: { ...anterior[id], legenda },
       };
     });
+  }
+
+  // =====================================================
+  // LEGENDAS GERADAS POR IA (Gemini, nível gratuito do Google)
+  // =====================================================
+  // Pedido do usuário em 10/12/2026: gerar as legendas das fotos
+  // automaticamente. Como "este Claude" não tem como ficar plugado direto
+  // no app, e o usuário pediu algo grátis, a Edge Function
+  // gerar-legendas-fotos foi trocada de OpenAI para o Gemini (mesmo nível
+  // gratuito já usado em processar-nota-fiscal).
+
+  // Chama a Edge Function com um lote de até 4 imagens e devolve
+  // [{id, legenda}, ...]. Lança erro com mensagem amigável em caso de falha.
+  async function chamarGerarLegendasIA(imagens) {
+    const { data: sessaoAtual } = await supabase.auth.getSession();
+    const tokenAcesso = sessaoAtual?.session?.access_token;
+    if (!tokenAcesso) throw new Error("Sua sessão expirou. Faça login novamente para continuar.");
+
+    const { data: resposta, error: erroFuncao } = await supabase.functions.invoke("gerar-legendas-fotos", {
+      body: { imagens },
+      headers: { Authorization: `Bearer ${tokenAcesso}` },
+    });
+
+    if (erroFuncao) {
+      let mensagem = erroFuncao.message || "Não foi possível gerar as legendas com IA.";
+      try {
+        const corpoErro = await erroFuncao.context?.json?.();
+        if (corpoErro?.error) mensagem = corpoErro.error;
+      } catch {
+        // Resposta sem corpo JSON legível — mantém a mensagem padrão acima.
+      }
+      throw new Error(mensagem);
+    }
+    if (resposta?.error) throw new Error(resposta.error);
+
+    return resposta?.legendas || [];
+  }
+
+  // Busca os bytes reais da foto pelo Apps Script (em tamanho miniatura —
+  // mais rápido e suficiente para a IA analisar) e devolve como data URL.
+  // O arquivo já chega com _drive_pasta_id e _medicao preenchidos (ver
+  // buscarFotosDaFrente), então não precisa do objeto `frente` separado.
+  async function dataUrlParaLegendaIA(arquivo) {
+    return carregarImagemPeloAppsScript({ ...arquivo, _tamanhoImagem: "miniatura" });
+  }
+
+  // Gera a legenda de uma única foto (botão "✨ Gerar legenda" do card).
+  async function gerarLegendaParaArquivo(arquivo) {
+    const id = String(arquivo.id);
+    if (gerandoLegendaIds.has(id)) return;
+
+    setGerandoLegendaIds((atual) => new Set(atual).add(id));
+    setErroLegendasIA("");
+
+    try {
+      const dataUrl = await dataUrlParaLegendaIA(arquivo);
+      const legendas = await chamarGerarLegendasIA([{ id, nome: arquivo.nome || "", dataUrl }]);
+      const legendaGerada = legendas.find((item) => String(item.id) === id)?.legenda;
+      if (!legendaGerada) throw new Error("A IA não retornou uma legenda para esta foto.");
+      atualizarLegendaFoto(id, legendaGerada);
+    } catch (erro) {
+      console.error("Erro ao gerar legenda por IA:", arquivo?.id, erro);
+      setErroLegendasIA(erro.message || "Não foi possível gerar a legenda desta foto.");
+    } finally {
+      setGerandoLegendaIds((atual) => {
+        const novo = new Set(atual);
+        novo.delete(id);
+        return novo;
+      });
+    }
+  }
+
+  // Gera legenda em lote para todas as fotos já selecionadas que ainda não
+  // têm legenda preenchida, em grupos de até 4 por chamada (limite aceito
+  // pela Edge Function / pelo Gemini).
+  async function gerarLegendasEmLote() {
+    if (gerandoLegendasLote) return;
+
+    const candidatos = [];
+    Object.values(fotosPorFrente).forEach((resultado) => {
+      (resultado.fotos || []).forEach((arquivo) => {
+        const id = String(arquivo.id);
+        const selecionada = fotosSelecionadas[id];
+        if (selecionada && !selecionada.legenda?.trim()) {
+          candidatos.push(arquivo);
+        }
+      });
+    });
+
+    if (!candidatos.length) {
+      setErroLegendasIA("Não há fotos selecionadas sem legenda para gerar (marque as fotos primeiro).");
+      return;
+    }
+
+    setGerandoLegendasLote(true);
+    setErroLegendasIA("");
+    setProgressoLegendasLote({ feito: 0, total: candidatos.length });
+
+    const TAMANHO_LOTE = 4;
+    try {
+      for (let inicio = 0; inicio < candidatos.length; inicio += TAMANHO_LOTE) {
+        const grupo = candidatos.slice(inicio, inicio + TAMANHO_LOTE);
+        const imagens = await Promise.all(
+          grupo.map(async (arquivo) => ({
+            id: String(arquivo.id),
+            nome: arquivo.nome || "",
+            dataUrl: await dataUrlParaLegendaIA(arquivo),
+          }))
+        );
+        const legendas = await chamarGerarLegendasIA(imagens);
+        legendas.forEach((item) => {
+          if (item?.legenda) atualizarLegendaFoto(item.id, item.legenda);
+        });
+        setProgressoLegendasLote({
+          feito: Math.min(inicio + TAMANHO_LOTE, candidatos.length),
+          total: candidatos.length,
+        });
+      }
+    } catch (erro) {
+      console.error("Erro ao gerar legendas em lote:", erro);
+      setErroLegendasIA(erro.message || "Não foi possível gerar as legendas em lote.");
+    } finally {
+      setGerandoLegendasLote(false);
+      setProgressoLegendasLote(null);
+    }
   }
 
   // =====================================================
@@ -2189,6 +2321,12 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
         alternarFoto={alternarFoto}
         atualizarLegendaFoto={atualizarLegendaFoto}
         obterUrlArquivo={obterUrlArquivo}
+        gerandoLegendaIds={gerandoLegendaIds}
+        gerarLegendaParaArquivo={gerarLegendaParaArquivo}
+        gerandoLegendasLote={gerandoLegendasLote}
+        progressoLegendasLote={progressoLegendasLote}
+        erroLegendasIA={erroLegendasIA}
+        gerarLegendasEmLote={gerarLegendasEmLote}
       />
 
       {/* FOTO AMPLIADA */}

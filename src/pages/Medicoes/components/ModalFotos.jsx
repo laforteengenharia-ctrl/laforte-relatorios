@@ -35,6 +35,12 @@ export default function ModalFotos({
   alternarFoto,
   atualizarLegendaFoto,
   obterUrlArquivo,
+  gerandoLegendaIds,
+  gerarLegendaParaArquivo,
+  gerandoLegendasLote,
+  progressoLegendasLote,
+  erroLegendasIA,
+  gerarLegendasEmLote,
 }) {
   if (!modalFotosAberto) {
     return null;
@@ -170,6 +176,32 @@ export default function ModalFotos({
 
                 <button
                   type="button"
+                  onClick={gerarLegendasEmLote}
+                  disabled={
+                    carregandoFotos ||
+                    carregandoSelecao ||
+                    salvandoSelecao ||
+                    gerandoLegendasLote ||
+                    totalFotosSelecionadas === 0
+                  }
+                  title="Gera automaticamente, por IA, a legenda das fotos selecionadas que ainda não têm legenda"
+                  style={{
+                    padding: "8px 12px",
+                    border: "1px solid #9333ea",
+                    borderRadius: "7px",
+                    background: "#faf5ff",
+                    color: "#7e22ce",
+                    cursor: gerandoLegendasLote ? "wait" : "pointer",
+                    fontWeight: 600,
+                  }}
+                >
+                  {gerandoLegendasLote
+                    ? `✨ Gerando legendas... (${progressoLegendasLote?.feito || 0}/${progressoLegendasLote?.total || 0})`
+                    : "✨ Gerar legendas em lote (IA)"}
+                </button>
+
+                <button
+                  type="button"
                   onClick={salvarSelecaoFotos}
                   disabled={
                     carregandoFotos ||
@@ -225,6 +257,12 @@ export default function ModalFotos({
                   : erroWord || (wordAtualizado?.sincronizacao_drive === "sincronizado" ? "Word atualizado diretamente no Google Drive." : "O Word será criado/atualizado no Google Drive ao salvar a seleção de fotos.")}
               {wordAtualizado?.docx_drive_url && <a href={wordAtualizado.docx_drive_url} target="_blank" rel="noreferrer" style={{ marginLeft: 12 }}>Abrir cópia no Drive</a>}
             </div>
+
+            {erroLegendasIA && (
+              <div style={{ padding: "9px 22px", background: "#fff7ed", borderBottom: "1px solid #e5e7eb", color: "#c2410c", fontSize: "14px" }}>
+                {erroLegendasIA}
+              </div>
+            )}
 
             {/* CONTEÚDO */}
             <div style={{ overflowY: "auto", padding: "22px" }}>
@@ -582,32 +620,57 @@ export default function ModalFotos({
                                     )}
                                     </div>
                                     {selecionada && (
-                                      <textarea
-                                        value={fotosSelecionadas[String(arquivo.id)]?.legenda || ""}
-                                        lang="pt-BR"
-                                        spellCheck={true}
-                                        autoCorrect="on"
-                                        autoCapitalize="sentences"
-                                        onChange={(evento) =>
-                                          atualizarLegendaFoto(arquivo.id, evento.target.value)
-                                        }
-                                        onClick={(evento) => evento.stopPropagation()}
-                                        placeholder="Legenda que aparecerá no relatório"
-                                        aria-label={`Legenda da foto ${arquivo.nome || arquivo.id}`}
-                                        rows={2}
-                                        disabled={salvandoSelecao}
-                                        style={{
-                                          width: "100%",
-                                          minHeight: "58px",
-                                          marginTop: "6px",
-                                          padding: "7px",
-                                          border: "1px solid #cbd5e1",
-                                          borderRadius: "6px",
-                                          resize: "vertical",
-                                          font: "inherit",
-                                          fontSize: "12px",
-                                        }}
-                                      />
+                                      <>
+                                        <textarea
+                                          value={fotosSelecionadas[String(arquivo.id)]?.legenda || ""}
+                                          lang="pt-BR"
+                                          spellCheck={true}
+                                          autoCorrect="on"
+                                          autoCapitalize="sentences"
+                                          onChange={(evento) =>
+                                            atualizarLegendaFoto(arquivo.id, evento.target.value)
+                                          }
+                                          onClick={(evento) => evento.stopPropagation()}
+                                          placeholder="Legenda que aparecerá no relatório"
+                                          aria-label={`Legenda da foto ${arquivo.nome || arquivo.id}`}
+                                          rows={2}
+                                          disabled={salvandoSelecao}
+                                          style={{
+                                            width: "100%",
+                                            minHeight: "58px",
+                                            marginTop: "6px",
+                                            padding: "7px",
+                                            border: "1px solid #cbd5e1",
+                                            borderRadius: "6px",
+                                            resize: "vertical",
+                                            font: "inherit",
+                                            fontSize: "12px",
+                                          }}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={(evento) => {
+                                            evento.stopPropagation();
+                                            gerarLegendaParaArquivo(arquivo);
+                                          }}
+                                          disabled={salvandoSelecao || gerandoLegendasLote || gerandoLegendaIds.has(String(arquivo.id))}
+                                          title="Gerar legenda automaticamente por IA"
+                                          style={{
+                                            width: "100%",
+                                            marginTop: "4px",
+                                            padding: "4px 7px",
+                                            border: "1px solid #c4b5fd",
+                                            borderRadius: "6px",
+                                            background: "#f5f3ff",
+                                            color: "#6d28d9",
+                                            cursor: gerandoLegendaIds.has(String(arquivo.id)) ? "wait" : "pointer",
+                                            fontSize: "11px",
+                                            fontWeight: 600,
+                                          }}
+                                        >
+                                          {gerandoLegendaIds.has(String(arquivo.id)) ? "Gerando..." : "✨ Gerar legenda"}
+                                        </button>
+                                      </>
                                     )}
                                   </div>
                                 );

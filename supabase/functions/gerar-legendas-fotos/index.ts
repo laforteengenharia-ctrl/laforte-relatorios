@@ -1,3 +1,17 @@
+// Sugere uma legenda curta e factual (em português) para cada foto de obra
+// enviada — usado pelo botão "✨ Gerar legenda com IA" da tela de fotos
+// (ModalFotos.jsx), tanto individual quanto em lote.
+//
+// Pedido do usuário em 10/12/2026: "teria como vincular você IA Claude ao
+// app para gerar automaticamente para mim". Foi explicado que esta
+// conversa (Claude/Cowork) não tem como ficar plugada diretamente no app, e
+// que tanto a API da Anthropic quanto a da OpenAI são pagas. O usuário
+// pediu algo grátis ("Eu preciso de algo grátis"), então trocamos de
+// OpenAI para o Gemini (nível gratuito do Google), reaproveitando a mesma
+// chave e o mesmo padrão de modelos-candidatos/retentativa já usados em
+// processar-nota-fiscal/index.ts. O contrato de entrada/saída da função
+// continua o mesmo de antes (só trocou o provedor por baixo), então nada
+// mais no app precisa mudar sua forma de chamar esta função.
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -5,6 +19,39 @@ const corsHeaders = {
 };
 
 type ImageInput = { id: string; nome?: string; dataUrl: string };
+
+const LIMITE_IMAGENS = 4;
+const LIMITE_CARACTERES_DATA_URL = 12_000_000;
+
+function aguardar(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Mesmo motivo de processar-nota-fiscal/index.ts: o nível gratuito do
+// Gemini às vezes responde 503/429, e a Google já trocou o nome do modelo
+// "flash" gratuito mais de uma vez sem aviso — por isso uma lista de
+// modelos candidatos, na ordem de preferência, em vez de um nome fixo.
+const MODELOS_GEMINI_EM_ORDEM = [
+  "gemini-3.8-flash",
+  "gemini-flash-latest",
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite",
+];
+
+async function chamarGeminiComRetentativa(url: string, opcoes: RequestInit, tentativas = 3): Promise<Response> {
+  let ultimaResposta: Response | null = null;
+  for (let tentativa = 1; tentativa <= tentativas; tentativa++) {
+    const resposta = await fetch(url, opcoes);
+    if (resposta.status !== 503 && resposta.status !== 429) return resposta;
+    ultimaResposta = resposta;
+    if (tentativa < tentativas) await aguardar(1500 * tentativa);
+  }
+  return ultimaResposta as Response;
+}
+
+function ocultarChave(texto: string, apiKey: string): string {
+  return texto.replace(new RegExp(apiKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), "[chave ocultada]");
+}
 
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
@@ -14,59 +61,97 @@ Deno.serve(async (request: Request) => {
     return Response.json({ error: "Método não permitido." }, { status: 405, headers: corsHeaders });
   }
 
-  const apiKey = Deno.env.get("OPENAI_API_KEY");
+  const apiKey = Deno.env.get("GEMINI_API_KEY");
   if (!apiKey) {
-    return Response.json({ error: "A chave OPENAI_API_KEY não foi configurada na Edge Function." }, { status: 500, headers: corsHeaders });
+    return Response.json({ error: "A chave GEMINI_API_KEY não foi configurada na Edge Function." }, { status: 500, headers: corsHeaders });
   }
 
   try {
     const body = await request.json();
     const imagens = body?.imagens as ImageInput[] | undefined;
-    if (!Array.isArray(imagens) || imagens.length < 1 || imagens.length > 4) {
-      return Response.json({ error: "Envie de 1 a 4 imagens por chamada." }, { status: 400, headers: corsHeaders });
+    if (!Array.isArray(imagens) || imagens.length < 1 || imagens.length > LIMITE_IMAGENS) {
+      return Response.json({ error: `Envie de 1 a ${LIMITE_IMAGENS} imagens por chamada.` }, { status: 400, headers: corsHeaders });
     }
+
+    const partesImagens: Array<Record<string, unknown>> = [];
     for (const imagem of imagens) {
-      if (!imagem?.id || typeof imagem.dataUrl !== "string" || imagem.dataUrl.length > 12_000_000 ||
-        !/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(imagem.dataUrl)) {
+      const combinacao = /^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,(.+)$/i.exec(
+        typeof imagem?.dataUrl === "string" ? imagem.dataUrl : ""
+      );
+      if (!imagem?.id || !combinacao || imagem.dataUrl.length > LIMITE_CARACTERES_DATA_URL) {
         return Response.json({ error: "Uma das imagens está inválida ou excede o limite aceito." }, { status: 400, headers: corsHeaders });
       }
+      const mimeType = combinacao[1].toLowerCase() === "image/jpg" ? "image/jpeg" : combinacao[1].toLowerCase();
+      partesImagens.push({ text: `ID da próxima imagem: ${imagem.id}` });
+      partesImagens.push({ inline_data: { mime_type: mimeType, data: combinacao[2] } });
     }
 
-    const content: Array<Record<string, unknown>> = [{
-      type: "text",
-      text: "Analise cada imagem de obra e crie uma legenda curta, profissional e factual em português brasileiro, apropriada para relatório fotográfico. Descreva apenas o que for visualmente observável; não invente materiais, local, etapa ou causa. Não inclua o nome do arquivo. Retorne JSON no formato {\"legendas\":[{\"id\":\"id recebido\",\"legenda\":\"texto\"}]}, com exatamente uma legenda para cada id fornecido.",
-    }];
-    for (const imagem of imagens) {
-      content.push({ type: "text", text: `ID da próxima imagem: ${imagem.id}` });
-      content.push({ type: "image_url", image_url: { url: imagem.dataUrl, detail: "low" } });
-    }
+    const instrucoes = "Analise cada imagem de obra e crie uma legenda curta, profissional e factual em português brasileiro, apropriada para relatório fotográfico. Descreva apenas o que for visualmente observável; não invente materiais, local, etapa ou causa. Não inclua o nome do arquivo. Retorne JSON no formato {\"legendas\":[{\"id\":\"id recebido\",\"legenda\":\"texto\"}]}, com exatamente uma legenda para cada id fornecido, na mesma ordem em que as imagens foram enviadas.";
 
-    const resposta = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "gpt-4.1-mini",
-        messages: [{ role: "user", content }],
-        response_format: { type: "json_object" },
-        max_completion_tokens: 600,
-      }),
+    const corpoRequisicaoGemini = JSON.stringify({
+      contents: [{ parts: [{ text: instrucoes }, ...partesImagens] }],
+      generationConfig: { response_mime_type: "application/json", maxOutputTokens: 1200 },
     });
-    const resultado = await resposta.json();
-    if (!resposta.ok) {
-      const detalhe = String(resultado?.error?.message || "Falha na chamada da API.")
-        .replace(/sk-[A-Za-z0-9_-]+/g, "[chave ocultada]");
-      console.error("OpenAI caption request failed:", resposta.status, detalhe);
-      return Response.json({ error: `OpenAI (${resposta.status}): ${detalhe}` }, { status: 502, headers: corsHeaders });
+
+    let respostaOk: Response | null = null;
+    let ultimoModeloTentado = "";
+    let ultimoErroStatus = 0;
+    let ultimoErroDetalhe = "";
+
+    for (const modelo of MODELOS_GEMINI_EM_ORDEM) {
+      ultimoModeloTentado = modelo;
+      const respostaModelo = await chamarGeminiComRetentativa(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${apiKey}`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: corpoRequisicaoGemini },
+      );
+      if (respostaModelo.ok) {
+        respostaOk = respostaModelo;
+        break;
+      }
+      let corpoErro: Record<string, unknown> = {};
+      try {
+        corpoErro = await respostaModelo.json();
+      } catch {
+        // Resposta sem corpo JSON (ex.: página de erro de gateway) — segue com a mensagem padrão abaixo.
+      }
+      ultimoErroStatus = respostaModelo.status;
+      ultimoErroDetalhe = ocultarChave(
+        String((corpoErro?.error as Record<string, unknown>)?.message || "Falha na chamada da API."),
+        apiKey,
+      );
+      console.error(`Gemini (modelo "${modelo}") falhou ao gerar legendas:`, respostaModelo.status, ultimoErroDetalhe);
     }
 
-    const texto = resultado?.choices?.[0]?.message?.content;
-    const parseado = JSON.parse(texto || "{}");
+    if (!respostaOk) {
+      if (ultimoErroStatus === 503 || ultimoErroStatus === 429) {
+        return Response.json(
+          { error: "O serviço de IA (Gemini, nível gratuito) está temporariamente sobrecarregado ou com limite atingido. Aguarde um instante e tente novamente." },
+          { status: 503, headers: corsHeaders },
+        );
+      }
+      return Response.json(
+        { error: `Não foi possível gerar as legendas com nenhum modelo de IA disponível (último modelo tentado: "${ultimoModeloTentado}", erro ${ultimoErroStatus}: ${ultimoErroDetalhe}).` },
+        { status: 502, headers: corsHeaders },
+      );
+    }
+
+    const resultado = await respostaOk.json();
+    const texto = resultado?.candidates?.[0]?.content?.parts?.[0]?.text;
+    let parseado: Record<string, unknown> = {};
+    try {
+      parseado = JSON.parse(texto || "{}");
+    } catch (erroParse) {
+      console.error("Falha ao interpretar JSON das legendas:", erroParse, texto);
+      return Response.json({ error: "Não foi possível interpretar as legendas geradas. Tente novamente." }, { status: 502, headers: corsHeaders });
+    }
+
     const idsPermitidos = new Set(imagens.map((imagem) => imagem.id));
     const legendas = Array.isArray(parseado?.legendas)
       ? parseado.legendas
           .filter((item: { id?: string; legenda?: string }) => idsPermitidos.has(String(item?.id)) && typeof item?.legenda === "string")
           .map((item: { id: string; legenda: string }) => ({ id: String(item.id), legenda: item.legenda.trim().slice(0, 240) }))
       : [];
+
     return Response.json({ legendas }, { headers: corsHeaders });
   } catch (error) {
     console.error("Caption function error:", error);
