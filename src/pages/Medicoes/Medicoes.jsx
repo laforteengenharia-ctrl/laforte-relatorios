@@ -1436,6 +1436,28 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
     return medicaoItem.nome ? base + " — " + medicaoItem.nome : base;
   }
 
+  // O Supabase (PostgREST) limita cada resposta a 1000 linhas por padrão — o
+  // relatório fotográfico completo busca as fotos de TODAS as medições já
+  // cadastradas no contrato de uma vez só, o que num contrato antigo/com
+  // muitas medições pode facilmente passar desse limite. Sem paginar, as
+  // fotos "a mais" simplesmente não viriam e o relatório sairia incompleto,
+  // sem nenhum aviso (mesmo problema já visto e corrigido em GestaoCustos.jsx
+  // e Backup.jsx). `fabricaConsulta` devolve uma NOVA query a cada chamada
+  // (com .order já aplicado, pra paginação ficar estável) — pedimos página
+  // por página até a página vir mais curta que o tamanho pedido.
+  async function buscarTodasAsLinhas(fabricaConsulta, tamanhoPagina = 1000) {
+    let todasAsLinhas = [];
+    let desde = 0;
+    while (true) {
+      const { data, error } = await fabricaConsulta().range(desde, desde + tamanhoPagina - 1);
+      if (error) return { data: null, error };
+      todasAsLinhas = todasAsLinhas.concat(data || []);
+      if (!data || data.length < tamanhoPagina) break;
+      desde += tamanhoPagina;
+    }
+    return { data: todasAsLinhas, error: null };
+  }
+
   async function gerarRelatorioCompletoContrato() {
     if (!contratoIdContexto || gerandoRelatorioCompleto) return;
 
@@ -1456,11 +1478,19 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
 
     try {
       const idsMedicoes = medicoesDoContrato.map((item) => Number(item.id));
-      const { data: fotosSalvas, error: erroFotosSalvas } = await supabase
-        .from("relatorio_fotos")
-        .select("medicao_id, frente_id, drive_arquivo_id, nome_arquivo, legenda, ordem")
-        .in("medicao_id", idsMedicoes)
-        .order("ordem", { ascending: true });
+      // Ordena por medicao_id + ordem (par único, sem empates) em vez de só
+      // "ordem" — "ordem" sozinha se repete entre medições diferentes, e com
+      // empates o Postgres não garante a mesma ordem entre uma página e
+      // outra, o que poderia pular ou duplicar foto na paginação abaixo. A
+      // ordenação final por frente/medição já é refeita em JS logo adiante.
+      const { data: fotosSalvas, error: erroFotosSalvas } = await buscarTodasAsLinhas(() =>
+        supabase
+          .from("relatorio_fotos")
+          .select("medicao_id, frente_id, drive_arquivo_id, nome_arquivo, legenda, ordem")
+          .in("medicao_id", idsMedicoes)
+          .order("medicao_id", { ascending: true })
+          .order("ordem", { ascending: true })
+      );
       if (erroFotosSalvas) throw erroFotosSalvas;
       if (!fotosSalvas?.length) {
         throw new Error("Nenhuma medição deste contrato tem fotos salvas para o relatório ainda.");
