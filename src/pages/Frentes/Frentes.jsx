@@ -10,18 +10,9 @@ import {
 import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
-
-function formatarMoeda(valor) {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  }).format(Number(valor) || 0);
-}
-
-function valorLancamentoFrente(item) {
-  if (item.valor != null) return Number(item.valor) || 0;
-  return (Number(item.quantidade) || 1) * (Number(item.valor_unitario) || 0);
-}
+import { formatarMoeda, valorLancamentoFrente } from "./frentesHelpers";
+import FormularioFrente from "./components/FormularioFrente";
+import FrenteCard from "./components/FrenteCard";
 
 // ============================================================
 // TRANSFERÊNCIA PARCIAL — consultas/gravações diretas no Apps Script
@@ -1717,85 +1708,16 @@ export default function Frentes({
       ====================================================== */}
 
       {contratos.length > 0 && (
-        <div className="frentes-cadastro">
-          <h2>
-            {editandoId
-              ? "Editar Frente / Obra"
-              : "Nova Frente / Obra"}
-          </h2>
-
-          <form
-            onSubmit={
-              adicionarOuSalvarFrente
-            }
-          >
-            <input
-              type="text"
-              placeholder="Ex.: ETA - Ingleses"
-              value={nome}
-              onChange={(e) =>
-                setNome(
-                  e.target.value
-                )
-              }
-              disabled={salvando}
-            />
-
-            {editandoId ? (
-              <label
-                className="frente-pasta-drive-campo"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "6px",
-                  width: "100%",
-                }}
-              >
-                <span>Pasta Fotos desta frente no Google Drive</span>
-                <input
-                  type="text"
-                  placeholder="Cole o link da pasta Fotos ou somente o ID"
-                  value={drivePastaId}
-                  onChange={(e) => setDrivePastaId(e.target.value)}
-                  disabled={salvando}
-                  required
-                  style={{ width: "100%" }}
-                />
-                <small style={{ color: "#64748b", fontSize: "0.85rem" }}>
-                  Só altere isto se a pasta vinculada estiver errada.
-                </small>
-              </label>
-            ) : (
-              <small style={{ color: "#64748b", fontSize: "0.85rem" }}>
-                A pasta desta frente será criada automaticamente no Google Drive, dentro de "OBRAS EM ANDAMENTO" do contrato.
-              </small>
-            )}
-
-            <button
-              type="submit"
-              className={editandoId ? "frente-botao-salvar" : "frente-botao-adicionar"}
-              disabled={salvando}
-            >
-              {salvando
-                ? "Salvando..."
-                : editandoId
-                  ? "Salvar Alteração"
-                  : "+ Adicionar Frente / Obra"}
-            </button>
-
-            {editandoId && (
-              <button
-                type="button"
-                onClick={
-                  cancelarEdicao
-                }
-                disabled={salvando}
-              >
-                Cancelar
-              </button>
-            )}
-          </form>
-        </div>
+      <FormularioFrente
+        editandoId={editandoId}
+        nome={nome}
+        setNome={setNome}
+        drivePastaId={drivePastaId}
+        setDrivePastaId={setDrivePastaId}
+        salvando={salvando}
+        adicionarOuSalvarFrente={adicionarOuSalvarFrente}
+        cancelarEdicao={cancelarEdicao}
+      />
       )}
 
       {/* ======================================================
@@ -1917,465 +1839,53 @@ export default function Frentes({
         ) : (
           <div className="frentes-grid">
 
-            {frentesVisiveis.map(
-              (frente) => {
-                const arquivada =
-                  frente.status ===
-                  "arquivado";
-
-                const finalizada =
-                  frente.situacao ===
-                  "finalizada";
-
-                const emAndamento =
-                  !finalizada;
-
-                const listaOrdenada = [
-                  ...frentesOrdenaveis,
-                ].sort(
-                  (a, b) =>
-                    Number(
-                      a.ordem || 0
-                    ) -
-                    Number(
-                      b.ordem || 0
-                    )
-                );
-
-                const indiceAtiva =
-                  listaOrdenada.findIndex(
-                    (item) =>
-                      item.id ===
-                      frente.id
-                  );
-
-                return (
-                  <div
-                    className={`frente-card ${
-                      arquivada
-                        ? "frente-card-arquivada"
-                        : ""
-                    } ${
-                      finalizada
-                        ? "frente-card-finalizada"
-                        : ""
-                    }`}
-                    key={frente.id}
-                  >
-
-                    <div className="frente-info">
-
-                      <div className="frente-cabecalho">
-
-                        <span>
-                          {arquivada
-                            ? "Frente / Obra arquivada"
-                            : finalizada
-                              ? "Obra finalizada"
-                              : `Frente / Obra ${frente.ordem}`}
-                        </span>
-
-                        {!arquivada && (
-                          <span
-                            className={
-                              finalizada
-                                ? "frente-badge-finalizada"
-                                : "frente-badge-andamento"
-                            }
-                          >
-                            {finalizada
-                              ? "Finalizada"
-                              : "Em andamento"}
-                          </span>
-                        )}
-
-                      </div>
-
-                      <h3>
-                        {frente.nome}
-                      </h3>
-
-                    </div>
-
-                    <div className="frente-acoes">
-
-                      {/* =================================================
-                          ABRIR OBRA
-                          ESTE BOTÃO FICA SEMPRE VISÍVEL PARA
-                          OBRAS NÃO ARQUIVADAS.
-                      ================================================= */}
-
-                      {!arquivada && (
-                        <button
-                          type="button"
-                          className="frente-abrir"
-                          onClick={() =>
-                            abrirObra(
-                              frente
-                            )
-                          }
-                          disabled={
-                            salvando ||
-                            transferindo ||
-                            alterandoStatus ||
-                            alterandoSituacao
-                          }
-                        >
-                          Abrir obra
-                        </button>
-                      )}
-
-                      {/* =================================================
-                          MOVIMENTAÇÃO
-                      ================================================= */}
-
-                      {!arquivada &&
-                        emAndamento && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                moverFrente(
-                                  frente.id,
-                                  -1
-                                )
-                              }
-                              disabled={
-                                indiceAtiva ===
-                                  0 ||
-                                salvando ||
-                                transferindo ||
-                                alterandoStatus ||
-                                alterandoSituacao
-                              }
-                              title="Subir"
-                            >
-                              ↑
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                moverFrente(
-                                  frente.id,
-                                  1
-                                )
-                              }
-                              disabled={
-                                indiceAtiva ===
-                                  listaOrdenada.length -
-                                    1 ||
-                                salvando ||
-                                transferindo ||
-                                alterandoStatus ||
-                                alterandoSituacao
-                              }
-                              title="Descer"
-                            >
-                              ↓
-                            </button>
-                          </>
-                        )}
-
-                      {/* EDITAR */}
-
-                      {!arquivada && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            iniciarEdicao(
-                              frente
-                            )
-                          }
-                          disabled={
-                            salvando ||
-                            transferindo ||
-                            alterandoStatus ||
-                            alterandoSituacao
-                          }
-                        >
-                          Editar
-                        </button>
-                      )}
-
-                      {/* FINALIZAR / REABRIR */}
-
-                      {!arquivada && (
-                        <button
-                          type="button"
-                          className={
-                            finalizada
-                              ? "frente-reabrir"
-                              : "frente-finalizar"
-                          }
-                          onClick={() =>
-                            alterarSituacaoFrente(
-                              frente
-                            )
-                          }
-                          disabled={
-                            salvando ||
-                            transferindo ||
-                            alterandoStatus ||
-                            alterandoSituacao
-                          }
-                        >
-                          {finalizada
-                            ? "Reabrir obra"
-                            : "Finalizar obra"}
-                        </button>
-                      )}
-
-                      {/* ARQUIVAR / REATIVAR */}
-
-                      <button
-                        type="button"
-                        className={
-                          arquivada
-                            ? "frente-reativar"
-                            : "frente-arquivar"
-                        }
-                        onClick={() =>
-                          alterarStatusFrente(
-                            frente
-                          )
-                        }
-                        disabled={
-                          salvando ||
-                          transferindo ||
-                          alterandoStatus ||
-                          alterandoSituacao
-                        }
-                      >
-                        {arquivada
-                          ? "Reativar"
-                          : "Arquivar"}
-                      </button>
-
-                      {/* EXCLUIR */}
-
-                      <button
-                        type="button"
-                        className="frente-excluir"
-                        onClick={() =>
-                          excluirFrente(
-                            frente.id
-                          )
-                        }
-                        disabled={
-                          salvando ||
-                          transferindo ||
-                          alterandoStatus ||
-                          alterandoSituacao
-                        }
-                      >
-                        Excluir
-                      </button>
-
-                      {/* TRANSFERIR PARA OUTRO CONTRATO */}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          iniciarTransferencia(
-                            frente
-                          )
-                        }
-                        disabled={
-                          salvando ||
-                          transferindo ||
-                          alterandoStatus ||
-                          alterandoSituacao
-                        }
-                      >
-                        Transferir para outro contrato
-                      </button>
-
-                    </div>
-
-                    {/* =================================================
-                        TRANSFERÊNCIA PARCIAL
-                    ================================================= */}
-
-                    {transferindoId === frente.id && (
-                      <div className="frente-transferencia">
-
-                        <div className="frente-transferencia-linha">
-                          <select
-                            value={novoContratoId}
-                            onChange={(e) => setNovoContratoId(e.target.value)}
-                            disabled={transferindo}
-                          >
-                            <option value="">Selecione o novo contrato...</option>
-                            {contratos
-                              .filter((contrato) => Number(contrato.id) !== Number(contratoSelecionado))
-                              .map((contrato) => (
-                                <option key={contrato.id} value={contrato.id}>
-                                  {contrato.numero} - {contrato.nome}
-                                </option>
-                              ))}
-                          </select>
-
-                          <button type="button" onClick={cancelarTransferencia} disabled={transferindo}>
-                            Cancelar
-                          </button>
-                        </div>
-
-                        <p className="frente-transferencia-explicacao">
-                          Cria a frente <strong>"{frente.nome}"</strong> no contrato escolhido, levando só o que for
-                          marcado abaixo. O que não for marcado continua aqui, nesta frente.
-                        </p>
-
-                        {!frente.drive_pasta_id && (
-                          <p className="frente-transferencia-aviso">
-                            Esta frente não tem pasta no Google Drive — não há fotos nem custos para escolher. A
-                            transferência vai só criar a frente vazia no contrato novo.
-                          </p>
-                        )}
-
-                        {carregandoOpcoesTransferencia && (
-                          <p className="frente-transferencia-info">Consultando fotos e custos desta frente no Drive...</p>
-                        )}
-
-                        {erroOpcoesTransferencia && (
-                          <p className="frente-transferencia-erro" role="alert">{erroOpcoesTransferencia}</p>
-                        )}
-
-                        {!carregandoOpcoesTransferencia && !erroOpcoesTransferencia && frente.drive_pasta_id && (
-                          <div className="frente-transferencia-opcoes">
-
-                            <div className="frente-transferencia-bloco">
-                              <h4>📷 Fotos — por período (medição)</h4>
-                              {periodosTransferencia.length === 0 ? (
-                                <p className="frente-transferencia-vazio">Nenhuma medição com fotos encontrada nesta frente.</p>
-                              ) : (
-                                <ul className="frente-transferencia-lista">
-                                  {periodosTransferencia.map((medicao) => {
-                                    const chave = String(medicao.numero);
-                                    return (
-                                      <li key={chave}>
-                                        <label>
-                                          <input
-                                            type="checkbox"
-                                            checked={periodosFotosSelecionados.has(chave)}
-                                            onChange={() => alternarNoConjunto(setPeriodosFotosSelecionados, chave)}
-                                            disabled={transferindo}
-                                          />
-                                          {medicao.nome}
-                                        </label>
-                                      </li>
-                                    );
-                                  })}
-                                </ul>
-                              )}
-                            </div>
-
-                            <div className="frente-transferencia-bloco">
-                              <h4>💰 Custos — por período (medição)</h4>
-                              {periodosCustoDisponiveis.length === 0 ? (
-                                <p className="frente-transferencia-vazio">Nenhum custo lançado nesta frente.</p>
-                              ) : (
-                                <ul className="frente-transferencia-lista">
-                                  {periodosCustoDisponiveis.map((periodo) => (
-                                    <li key={periodo.chave}>
-                                      <label>
-                                        <input
-                                          type="checkbox"
-                                          checked={periodosCustosSelecionados.has(periodo.chave)}
-                                          onChange={() => alternarNoConjunto(setPeriodosCustosSelecionados, periodo.chave)}
-                                          disabled={transferindo}
-                                        />
-                                        {periodo.titulo} — {formatarMoeda(periodo.subtotal)}
-                                      </label>
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
-                            </div>
-
-                            {categoriasTransferenciaDisponiveis.length > 0 && (
-                              <div className="frente-transferencia-bloco">
-                                <h4>💰 Custos — por categoria (de qualquer período)</h4>
-                                <ul className="frente-transferencia-lista">
-                                  {categoriasTransferenciaDisponiveis.map((item) => (
-                                    <li key={item.categoria}>
-                                      <label>
-                                        <input
-                                          type="checkbox"
-                                          checked={categoriasCustosSelecionadas.has(item.categoria)}
-                                          onChange={() => alternarNoConjunto(setCategoriasCustosSelecionadas, item.categoria)}
-                                          disabled={transferindo}
-                                        />
-                                        {item.categoria} — {formatarMoeda(item.subtotal)}
-                                      </label>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-
-                            {lancamentosTransferencia.length > 0 && (
-                              <p className="frente-transferencia-resumo">
-                                Custos selecionados: {formatarMoeda(totalCustoSelecionado)} de {formatarMoeda(totalCustoFrenteOrigem)}
-                                {" "}({lancamentosParaTransferir.length} de {lancamentosTransferencia.length} lançamento(s))
-                              </p>
-                            )}
-
-                            {numerosMedicaoEnvolvidos.length > 0 && (
-                              <div className="frente-transferencia-bloco">
-                                <h4>🔢 Numeração no contrato de destino</h4>
-                                <label className="frente-transferencia-renumeracao-campo">
-                                  Nova numeração no destino (a partir de):
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={baseRenumeracao}
-                                    onChange={(e) => setBaseRenumeracao(e.target.value)}
-                                    disabled={transferindo}
-                                  />
-                                </label>
-                                <p className="frente-transferencia-explicacao">
-                                  {sugestaoBaseRenumeracao === 1
-                                    ? 'Sugestão: "1", porque o contrato de destino ainda não tem nenhuma medição.'
-                                    : sugestaoBaseRenumeracao != null
-                                    ? `Sugestão: "${sugestaoBaseRenumeracao}", a próxima depois da última medição já cadastrada no contrato de destino.`
-                                    : "Ajuste se o número sugerido não for o esperado."}
-                                </p>
-                                <ul className="frente-transferencia-lista">
-                                  {numerosMedicaoEnvolvidos.map((numeroAntigo) => (
-                                    <li key={numeroAntigo}>
-                                      Medição {numeroAntigo} → Medição {numeroRenumerado(numeroAntigo)}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {progressoTransferencia && (
-                          <p className="frente-transferencia-info">{progressoTransferencia}</p>
-                        )}
-
-                        <div className="frente-transferencia-acoes">
-                          <button
-                            type="button"
-                            className="frente-transferencia-confirmar"
-                            onClick={() => confirmarTransferenciaParcial(frente)}
-                            disabled={transferindo || carregandoOpcoesTransferencia || !novoContratoId}
-                          >
-                            {transferindo ? "Transferindo..." : "Criar frente no novo contrato"}
-                          </button>
-                        </div>
-
-                      </div>
-                    )}
-
-                  </div>
-                );
-              }
-            )}
+            {frentesVisiveis.map((frente) => (
+              <FrenteCard
+                key={frente.id}
+                frente={frente}
+                contratos={contratos}
+                contratoSelecionado={contratoSelecionado}
+                frentesOrdenaveis={frentesOrdenaveis}
+                transferindoId={transferindoId}
+                novoContratoId={novoContratoId}
+                setNovoContratoId={setNovoContratoId}
+                carregandoOpcoesTransferencia={carregandoOpcoesTransferencia}
+                erroOpcoesTransferencia={erroOpcoesTransferencia}
+                periodosTransferencia={periodosTransferencia}
+                periodosFotosSelecionados={periodosFotosSelecionados}
+                setPeriodosFotosSelecionados={setPeriodosFotosSelecionados}
+                periodosCustoDisponiveis={periodosCustoDisponiveis}
+                periodosCustosSelecionados={periodosCustosSelecionados}
+                setPeriodosCustosSelecionados={setPeriodosCustosSelecionados}
+                categoriasTransferenciaDisponiveis={categoriasTransferenciaDisponiveis}
+                categoriasCustosSelecionadas={categoriasCustosSelecionadas}
+                setCategoriasCustosSelecionadas={setCategoriasCustosSelecionadas}
+                lancamentosTransferencia={lancamentosTransferencia}
+                totalCustoSelecionado={totalCustoSelecionado}
+                totalCustoFrenteOrigem={totalCustoFrenteOrigem}
+                lancamentosParaTransferir={lancamentosParaTransferir}
+                baseRenumeracao={baseRenumeracao}
+                setBaseRenumeracao={setBaseRenumeracao}
+                sugestaoBaseRenumeracao={sugestaoBaseRenumeracao}
+                numerosMedicaoEnvolvidos={numerosMedicaoEnvolvidos}
+                progressoTransferencia={progressoTransferencia}
+                transferindo={transferindo}
+                salvando={salvando}
+                alterandoStatus={alterandoStatus}
+                alterandoSituacao={alterandoSituacao}
+                abrirObra={abrirObra}
+                moverFrente={moverFrente}
+                iniciarEdicao={iniciarEdicao}
+                alterarSituacaoFrente={alterarSituacaoFrente}
+                alterarStatusFrente={alterarStatusFrente}
+                excluirFrente={excluirFrente}
+                iniciarTransferencia={iniciarTransferencia}
+                cancelarTransferencia={cancelarTransferencia}
+                confirmarTransferenciaParcial={confirmarTransferenciaParcial}
+                alternarNoConjunto={alternarNoConjunto}
+                numeroRenumerado={numeroRenumerado}
+              />
+            ))}
 
           </div>
         )}
