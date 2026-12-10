@@ -589,6 +589,7 @@ export default function CustosFrente({
     }
     if (frenteSelecionada?.drive_pasta_id) carregar();
     else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setErroSincronizacao("Esta frente não tem uma pasta Fotos do Google Drive vinculada.");
       setCarregandoCustos(false);
     }

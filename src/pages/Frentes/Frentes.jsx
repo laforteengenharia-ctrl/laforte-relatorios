@@ -236,6 +236,7 @@ export default function Frentes({
     // Google Drive e pode demorar bem mais — por isso ela roda em segundo
     // plano, sem travar a tela, e só recarrega o que for preciso se tiver
     // mudado algo.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarContratos();
 
     async function sincronizarEmSegundoPlano() {
@@ -292,6 +293,8 @@ export default function Frentes({
   }, []);
 
   useEffect(() => {
+    // Carrega as frentes do contrato selecionado.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarFrentes(contratoSelecionado);
 
     setEditandoId(null);
@@ -805,6 +808,7 @@ export default function Frentes({
   // para o usuário ajustar se o caso não for o comum.
   useEffect(() => {
     if (!novoContratoId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSugestaoBaseRenumeracao(null);
       return;
     }

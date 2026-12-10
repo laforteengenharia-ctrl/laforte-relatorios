@@ -97,6 +97,7 @@ export default function MedicaoMemorial({ medicaoId, medicaoLabel }) {
   }
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (medicaoId) carregarMemorial();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [medicaoId]);

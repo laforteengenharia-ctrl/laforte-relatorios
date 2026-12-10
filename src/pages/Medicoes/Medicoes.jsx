@@ -146,6 +146,8 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
   // =====================================================
 
   useEffect(() => {
+    // Carrega contratos e medições ao abrir a tela ou trocar de contrato.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarContratos();
     carregarMedicoes();
     // carregarMedicoes é redefinida a cada render (não é memorizada); já

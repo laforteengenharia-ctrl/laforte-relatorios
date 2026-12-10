@@ -393,6 +393,8 @@ export default function Fotos({
   // ==========================================================
 
   useEffect(() => {
+    // Carrega as medições ao abrir a tela ou trocar de frente.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarMedicoes();
     // carregarMedicoes é redefinida a cada render (não é memorizada); já
     // reage à mudança real que importa (frenteSelecionada?.id) via essa

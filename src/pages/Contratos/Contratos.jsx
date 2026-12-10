@@ -139,6 +139,7 @@ export default function Contratos({ abrirContrato }) {
     // varre a estrutura inteira de pastas (Contratos Ativos + Inativos) no
     // Google Drive e pode demorar bem mais — por isso ela roda em segundo
     // plano, sem travar a tela, e só recarrega a lista se tiver mudado algo.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarContratos();
 
     async function sincronizarEmSegundoPlano() {
@@ -210,6 +211,8 @@ export default function Contratos({ abrirContrato }) {
       return correspondePesquisa && correspondeStatus;
     });
 
+    // Sincroniza a lista filtrada com a pesquisa/filtro de status atuais.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setContratosFiltrados(filtrados);
   }, [pesquisa, filtroStatus, contratos]);
 

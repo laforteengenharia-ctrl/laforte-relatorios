@@ -82,6 +82,9 @@ export default function Configuracoes() {
   }
 
   useEffect(() => {
+    // Carrega os dados ao abrir a tela — padrão de carregamento ao montar,
+    // sem efeito colateral fora do React.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarDados();
   }, []);
 

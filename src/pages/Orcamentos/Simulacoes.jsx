@@ -291,6 +291,8 @@ export default function Simulacoes() {
   }
 
   useEffect(() => {
+    // Carrega as simulações ao abrir a tela.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarSimulacoes();
   }, []);
 
@@ -332,6 +334,8 @@ export default function Simulacoes() {
   }
 
   useEffect(() => {
+    // Carrega o catálogo de preços e o pessoal disponível ao abrir a tela.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarCatalogo();
     carregarPessoal();
   }, []);

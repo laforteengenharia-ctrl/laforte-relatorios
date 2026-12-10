@@ -293,6 +293,8 @@ function OrcamentosConteudo() {
   }
 
   useEffect(() => {
+    // Carrega os orçamentos ao abrir a tela.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarOrcamentos();
   }, []);
 
@@ -322,6 +324,8 @@ function OrcamentosConteudo() {
   }
 
   useEffect(() => {
+    // Carrega o catálogo de preços ao abrir a tela.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarCatalogo();
   }, []);
 

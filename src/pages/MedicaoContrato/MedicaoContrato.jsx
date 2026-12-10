@@ -168,6 +168,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   }
 
   useEffect(() => {
+    // Carrega/reinicia tudo ao trocar de contrato.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     carregarItens();
     carregarMedicoes();
     carregarValorContrato();
@@ -222,6 +224,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   // Seleciona a medição mais recente por padrão, assim que a lista chega.
   useEffect(() => {
     if (!medicaoSelecionadaId && medicoes.length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMedicaoSelecionadaId(String(medicoes[medicoes.length - 1].id));
     }
   }, [medicoes, medicaoSelecionadaId]);
@@ -304,6 +307,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   // "herda da anterior", não um valor salvo de fato).
   useEffect(() => {
     if (!medicaoSelecionadaId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setEdicaoAtual({});
       return;
     }

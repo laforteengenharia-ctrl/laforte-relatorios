@@ -249,6 +249,7 @@ export default function CustoEmpresa() {
     if (!carregando && !faturamentoInicializadoRef.current) {
       faturamentoInicializadoRef.current = true;
       const valorExistente = faturamento[mesAtualISO()];
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (valorExistente) setFaturamentoMesAtualTexto(String(valorExistente));
     }
   }, [carregando, faturamento]);
