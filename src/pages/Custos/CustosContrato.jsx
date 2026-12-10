@@ -252,6 +252,11 @@ export default function CustosContrato({ contratoSelecionado, voltar, abrirCusto
     return () => {
       ativo = false;
     };
+    // Só reage a mudança de contrato (pelo id) ou a um pedido explícito de
+    // recarregar — contratoSelecionado em si é um objeto novo a cada
+    // render do componente pai, então colocá-lo inteiro aqui faria esse
+    // efeito (e a consulta ao Drive) repetir sem necessidade a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contratoSelecionado?.id, pedidoRecarregar]);
 
   useEffect(() => {

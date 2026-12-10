@@ -125,6 +125,12 @@ function FotoDrive({
         }
       }
     }
+    // imagem/carregando só são lidas dentro do callback do observer, para
+    // decidir se ainda vale a pena disparar o carregamento — incluí-las
+    // aqui recriaria o IntersectionObserver a cada mudança desses estados
+    // (inclusive durante o próprio carregamento). arquivo.nome só aparece
+    // no texto de um console.error de depuração.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arquivo.id, drivePastaId, numeroMedicao]);
 
   async function abrirImagemAmpliada() {
@@ -388,6 +394,10 @@ export default function Fotos({
 
   useEffect(() => {
     carregarMedicoes();
+    // carregarMedicoes é redefinida a cada render (não é memorizada); já
+    // reage à mudança real que importa (frenteSelecionada?.id) via essa
+    // dependência, então incluí-la aqui faria o efeito repetir a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frenteSelecionada?.id]);
 
   // ==========================================================

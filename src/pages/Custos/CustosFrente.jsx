@@ -593,6 +593,11 @@ export default function CustosFrente({
       setCarregandoCustos(false);
     }
     return () => { ativo = false; };
+    // consultarPlanilha/atualizarLancamentos são redefinidas a cada render
+    // (não são memorizadas); já reage às mudanças reais que importam via
+    // essas dependências, então incluí-las aqui faria o efeito repetir a
+    // cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contratoSelecionado?.numero, frenteSelecionada?.id, frenteSelecionada?.drive_pasta_id]);
   const valorCalculado = (Number(quantidade) || 0) * (Number(valorUnitario) || 0);
 

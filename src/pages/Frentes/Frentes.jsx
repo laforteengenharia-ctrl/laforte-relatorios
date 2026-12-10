@@ -285,6 +285,10 @@ export default function Frentes({
     return () => {
       ativo = false;
     };
+    // Roda só uma vez, ao montar a tela — carregarContratos é redefinida a
+    // cada render (não é memorizada), então colocá-la aqui faria este
+    // efeito (e a sincronização com o Drive) repetir a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

@@ -148,6 +148,10 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
   useEffect(() => {
     carregarContratos();
     carregarMedicoes();
+    // carregarMedicoes é redefinida a cada render (não é memorizada); já
+    // reage à mudança real que importa (contratoIdContexto) via essa
+    // dependência, então incluí-la aqui faria o efeito repetir a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contratoIdContexto]);
 
   // =====================================================
