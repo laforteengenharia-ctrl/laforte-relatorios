@@ -81,7 +81,7 @@ export function interpretarData(data) {
     return null;
   }
 
-  partes = texto.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
+  partes = texto.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
   if (partes) {
     const dia = Number(partes[1]);
     const mes = Number(partes[2]) - 1;

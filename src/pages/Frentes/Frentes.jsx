@@ -335,7 +335,7 @@ export default function Frentes({
   );
 
   const frentesVisiveis = useMemo(() => {
-    let lista = [];
+    let lista;
 
     if (filtroStatus === "arquivado") {
       lista = frentesArquivadas;

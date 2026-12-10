@@ -278,7 +278,9 @@ export default function Usuarios() {
                 mensagemErro = resposta.error;
               }
             }
-          } catch {}
+          } catch {
+            // ignora: se não der para ler os detalhes do erro, mantém a mensagem genérica acima
+          }
 
           setErro(mensagemErro);
           setSalvando(false);
@@ -336,7 +338,9 @@ export default function Usuarios() {
                 mensagemErro = resposta.error;
               }
             }
-          } catch {}
+          } catch {
+            // ignora: se não der para ler os detalhes do erro, mantém a mensagem genérica acima
+          }
 
           setErro(mensagemErro);
           setSalvando(false);
@@ -441,7 +445,9 @@ export default function Usuarios() {
               mensagemErro = resposta.error;
             }
           }
-        } catch {}
+        } catch {
+          // ignora: se não der para ler os detalhes do erro, mantém a mensagem genérica acima
+        }
 
         setErro(mensagemErro);
         return;

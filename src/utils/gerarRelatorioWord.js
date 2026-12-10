@@ -213,7 +213,6 @@ export async function gerarRelatorioWord({
     Paragraph,
     TextRun,
     PageBreak,
-    WidthType,
   } = docx;
 
   const frentePorId = new Map(frentes.map((front) => [Number(front.id), front]));

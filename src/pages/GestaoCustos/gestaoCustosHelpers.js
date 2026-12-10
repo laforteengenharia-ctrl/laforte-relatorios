@@ -100,7 +100,7 @@ export function interpretarData(data) {
     if (dataIso.getUTCFullYear() === Number(partes[1]) && dataIso.getUTCMonth() === Number(partes[2]) - 1 && dataIso.getUTCDate() === Number(partes[3])) return dataIso;
     return null;
   }
-  partes = texto.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
+  partes = texto.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
   if (partes) {
     const dia = Number(partes[1]);
     const mes = Number(partes[2]) - 1;

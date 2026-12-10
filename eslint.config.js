@@ -17,5 +17,11 @@ export default defineConfig([
       globals: globals.browser,
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+    rules: {
+      // Permite "const { chaveQueNaoQuero, ...resto } = objeto;" sem acusar
+      // a chave descartada como variável não usada — é o jeito padrão em JS
+      // de remover uma propriedade de um objeto, não um esquecimento.
+      'no-unused-vars': ['error', { ignoreRestSiblings: true }],
+    },
   },
 ])

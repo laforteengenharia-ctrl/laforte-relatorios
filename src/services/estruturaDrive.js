@@ -196,7 +196,6 @@ export async function sincronizarEstruturaDrive() {
           .single(),
         `Falha ao cadastrar o contrato ${contratoDrive.numero}`
       );
-      contratoApp = novo;
       contratoId = novo.id;
       totais.contratosNovos += 1;
     } else {
