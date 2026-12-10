@@ -5,6 +5,7 @@ import { supabase } from "../../services/supabase";
 import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
+import { escapar } from "../../utils/escapar";
 import { LOGO_CASAN_BASE64 } from "./logoCasan";
 import {
   formatarMoeda,
@@ -926,9 +927,6 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         alert("Permita a abertura de pop-ups para exportar a medição em PDF.");
         return;
       }
-
-      const escapar = (valor) =>
-        String(valor ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
       // Formato "contábil" igual ao arquivo real (sem "R$", zero aparece
       // como "-") — a planilha oficial da CASAN nunca usa símbolo de moeda,

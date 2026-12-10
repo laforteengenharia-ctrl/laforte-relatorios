@@ -6,6 +6,7 @@ import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
 import Simulacoes from "./Simulacoes";
+import { escapar } from "../../utils/escapar";
 
 // =====================================================
 // FORMATAÇÃO
@@ -669,9 +670,6 @@ function OrcamentosConteudo() {
       alert("Permita a abertura de pop-ups para exportar o orçamento em PDF.");
       return;
     }
-
-    const escapar = (valor) =>
-      String(valor ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
     const nomeOrcamento = escapar(orcamentoAberto?.nome || "Orçamento");
     const dataGeracao = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date());
