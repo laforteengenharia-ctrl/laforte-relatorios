@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import "./Medicoes.css";
 import Modal from "../../components/Modal/Modal";
+import FotoAmpliada from "./components/FotoAmpliada";
 import { supabase } from "../../services/supabase";
 import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
@@ -2896,88 +2897,11 @@ export default function Medicoes({ contratoSelecionado: contratoSelecionadoProp 
       )}
 
       {/* FOTO AMPLIADA */}
-      {fotoAmpliada && (
-        <div
-          onClick={() => setFotoAmpliada(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 10000,
-            background: "rgba(0,0,0,0.9)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "20px",
-            cursor: "zoom-out",
-          }}
-        >
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setFotoAmpliada(null);
-            }}
-            style={{
-              position: "absolute",
-              top: "18px",
-              right: "22px",
-              border: "none",
-              background: "rgba(255,255,255,0.15)",
-              color: "#fff",
-              fontSize: "30px",
-              width: "44px",
-              height: "44px",
-              borderRadius: "50%",
-              cursor: "pointer",
-            }}
-          >
-            ×
-          </button>
-
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              maxWidth: "95vw",
-              maxHeight: "92vh",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: "10px",
-            }}
-          >
-            <img
-              src={fotoAmpliada.url}
-              alt={fotoAmpliada.nome || "Foto ampliada"}
-              onError={(evento) =>
-                tentarUrlAlternativaImagem(evento, fotoAmpliada)
-              }
-              style={{
-                maxWidth: "95vw",
-                maxHeight: "82vh",
-                objectFit: "contain",
-                borderRadius: "6px",
-              }}
-            />
-
-            <div
-              style={{
-                color: "#fff",
-                fontSize: "13px",
-                textAlign: "center",
-                maxWidth: "90vw",
-                wordBreak: "break-word",
-              }}
-            >
-              {fotoAmpliada._carregandoOriginal && (
-                <div style={{ color: "#fff", fontSize: "13px", textAlign: "center" }}>
-                  Carregando foto em alta resolução…
-                </div>
-              )}
-              {fotoAmpliada.nome}
-            </div>
-          </div>
-        </div>
-      )}
+      <FotoAmpliada
+        fotoAmpliada={fotoAmpliada}
+        setFotoAmpliada={setFotoAmpliada}
+        tentarUrlAlternativaImagem={tentarUrlAlternativaImagem}
+      />
     </div>
   );
 }
