@@ -613,7 +613,7 @@ function OrcamentosConteudo() {
         const { data, error } = await supabase
           .from("orcamentos")
           .insert([{ nome, observacao, bdi_percentual: bdiPercentualNumero, impostos_percentual: impostosPercentualNumero }])
-          .select()
+          .select("id, nome, observacao, created_at, updated_at, bdi_percentual, impostos_percentual")
           .single();
         if (error) throw error;
         orcamentoId = data.id;

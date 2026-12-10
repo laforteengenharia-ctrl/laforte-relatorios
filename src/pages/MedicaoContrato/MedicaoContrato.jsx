@@ -6,6 +6,7 @@ import { obterTokenDrive } from "../../services/driveAuth";
 import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
 import { escapar } from "../../utils/escapar";
+import { interpretarData } from "../../utils/interpretarData";
 import { LOGO_CASAN_BASE64 } from "./logoCasan";
 import {
   formatarMoeda,
@@ -14,7 +15,6 @@ import {
   normalizarTexto,
   SECOES_SUGERIDAS,
   dataLocalHoje,
-  interpretarData,
   formatarData,
   formatarDataAnoCurto,
   rotuloMedicao,
@@ -642,7 +642,9 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
             valor_unitario: valorUnitario,
           },
         ])
-        .select()
+        .select(
+          "id, contrato_id, ordem, descricao, unidade, quantidade_contratada, valor_unitario, created_at, codigo, secao"
+        )
         .single();
 
       if (error) throw error;

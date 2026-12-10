@@ -5,6 +5,7 @@ import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
 import GraficoPizza from "../../components/GraficoPizza/GraficoPizza";
 import { montarFatiasPizza } from "../../components/GraficoPizza/graficoPizzaUtils";
+import { interpretarData } from "../../utils/interpretarData";
 import "./CustosFrente.css";
 // Precisa acompanhar VERSAO_CUSTOS_IMPORTADOR no Apps Script (.gs): é o que
 // confirma que a implantação em uso já tem a versão esperada.
@@ -48,36 +49,6 @@ function formatarMoeda(valor) {
     style: "currency",
     currency: "BRL",
   }).format(Number(valor) || 0);
-}
-
-function interpretarData(data) {
-  if (!data) return null;
-  if (data instanceof Date) return Number.isNaN(data.getTime()) ? null : data;
-
-  const texto = String(data).trim();
-  if (!texto) return null;
-
-  // Datas sem horário são construídas em UTC para não mudar de dia por fuso.
-  let partes = texto.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T\s])/);
-  if (partes) {
-    const dataIso = new Date(Date.UTC(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3])));
-    if (dataIso.getUTCFullYear() === Number(partes[1]) && dataIso.getUTCMonth() === Number(partes[2]) - 1 && dataIso.getUTCDate() === Number(partes[3])) return dataIso;
-    return null;
-  }
-
-  partes = texto.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-  if (partes) {
-    const dia = Number(partes[1]);
-    const mes = Number(partes[2]) - 1;
-    const ano = Number(partes[3]);
-    const dataBrasileira = new Date(Date.UTC(ano, mes, dia));
-    if (dataBrasileira.getUTCFullYear() === ano && dataBrasileira.getUTCMonth() === mes && dataBrasileira.getUTCDate() === dia) return dataBrasileira;
-    return null;
-  }
-
-  // Aceita, por exemplo, a data textual que o Google Sheets devolve.
-  const dataInterpretada = new Date(texto);
-  return Number.isNaN(dataInterpretada.getTime()) ? null : dataInterpretada;
 }
 
 function formatarData(data) {

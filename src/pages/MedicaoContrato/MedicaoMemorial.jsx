@@ -238,7 +238,7 @@ export default function MedicaoMemorial({ medicaoId, medicaoLabel }) {
         const { data: blocoInserido, error: erroBloco } = await supabase
           .from("medicao_memorial_blocos")
           .insert([{ medicao_id: medicaoId, ordem: indiceBloco + 1, titulo: bloco.titulo.trim(), colunas: bloco.colunas }])
-          .select()
+          .select("id, medicao_id, ordem, titulo, colunas, created_at")
           .single();
         if (erroBloco) throw erroBloco;
 

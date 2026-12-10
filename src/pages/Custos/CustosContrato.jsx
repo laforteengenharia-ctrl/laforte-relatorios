@@ -5,6 +5,7 @@ import { fetchComRetentativa } from "../../utils/fetchComRetentativa";
 import { GOOGLE_DRIVE_SCRIPT_URL } from "../../config/googleDriveScript";
 import GraficoPizza from "../../components/GraficoPizza/GraficoPizza";
 import { montarFatiasPizza } from "../../components/GraficoPizza/graficoPizzaUtils";
+import { interpretarData } from "../../utils/interpretarData";
 import "./CustosContrato.css";
 
 // Precisa ficar em sincronia com a mesma lista em CustosFrente.jsx,
@@ -61,36 +62,6 @@ function dataLocalHoje() {
   const mes = String(hoje.getMonth() + 1).padStart(2, "0");
   const dia = String(hoje.getDate()).padStart(2, "0");
   return ano + "-" + mes + "-" + dia;
-}
-
-// Formatação de data/período — duplicado de CustosFrente.jsx (mesma
-// interpretação de data, incluindo o formato ISO que vem do Supabase).
-function interpretarData(data) {
-  if (!data) return null;
-  if (data instanceof Date) return Number.isNaN(data.getTime()) ? null : data;
-
-  const texto = String(data).trim();
-  if (!texto) return null;
-
-  let partes = texto.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T\s])/);
-  if (partes) {
-    const dataIso = new Date(Date.UTC(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3])));
-    if (dataIso.getUTCFullYear() === Number(partes[1]) && dataIso.getUTCMonth() === Number(partes[2]) - 1 && dataIso.getUTCDate() === Number(partes[3])) return dataIso;
-    return null;
-  }
-
-  partes = texto.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-  if (partes) {
-    const dia = Number(partes[1]);
-    const mes = Number(partes[2]) - 1;
-    const ano = Number(partes[3]);
-    const dataBrasileira = new Date(Date.UTC(ano, mes, dia));
-    if (dataBrasileira.getUTCFullYear() === ano && dataBrasileira.getUTCMonth() === mes && dataBrasileira.getUTCDate() === dia) return dataBrasileira;
-    return null;
-  }
-
-  const dataInterpretada = new Date(texto);
-  return Number.isNaN(dataInterpretada.getTime()) ? null : dataInterpretada;
 }
 
 function formatarData(data) {

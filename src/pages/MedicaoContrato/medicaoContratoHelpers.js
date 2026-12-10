@@ -2,6 +2,8 @@
 // componentes que foram extraídos dele (ex.: components/*.jsx), para não
 // duplicar código.
 
+import { interpretarData } from "../../utils/interpretarData";
+
 export function formatarMoeda(valor) {
   return new Intl.NumberFormat("pt-BR", {
     style: "currency",
@@ -62,37 +64,6 @@ export function dataLocalHoje() {
   const mes = String(hoje.getMonth() + 1).padStart(2, "0");
   const dia = String(hoje.getDate()).padStart(2, "0");
   return ano + "-" + mes + "-" + dia;
-}
-
-// Duplicado de propósito de CustosContrato.jsx — mesma interpretação de
-// data (incluindo o formato ISO que vem do Supabase) usada em vários
-// arquivos deste projeto.
-export function interpretarData(data) {
-  if (!data) return null;
-  if (data instanceof Date) return Number.isNaN(data.getTime()) ? null : data;
-
-  const texto = String(data).trim();
-  if (!texto) return null;
-
-  let partes = texto.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T\s])/);
-  if (partes) {
-    const dataIso = new Date(Date.UTC(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3])));
-    if (dataIso.getUTCFullYear() === Number(partes[1]) && dataIso.getUTCMonth() === Number(partes[2]) - 1 && dataIso.getUTCDate() === Number(partes[3])) return dataIso;
-    return null;
-  }
-
-  partes = texto.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-  if (partes) {
-    const dia = Number(partes[1]);
-    const mes = Number(partes[2]) - 1;
-    const ano = Number(partes[3]);
-    const dataBrasileira = new Date(Date.UTC(ano, mes, dia));
-    if (dataBrasileira.getUTCFullYear() === ano && dataBrasileira.getUTCMonth() === mes && dataBrasileira.getUTCDate() === dia) return dataBrasileira;
-    return null;
-  }
-
-  const dataInterpretada = new Date(texto);
-  return Number.isNaN(dataInterpretada.getTime()) ? null : dataInterpretada;
 }
 
 export function formatarData(data) {

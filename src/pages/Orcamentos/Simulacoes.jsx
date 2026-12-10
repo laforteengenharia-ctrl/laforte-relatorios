@@ -619,7 +619,7 @@ export default function Simulacoes() {
         const { data, error } = await supabase
           .from("simulacoes")
           .insert([{ nome, observacao, lucro_desejado: lucroDesejadoNumero }])
-          .select()
+          .select("id, nome, observacao, lucro_desejado, created_at, updated_at")
           .single();
         if (error) throw error;
         simulacaoId = data.id;

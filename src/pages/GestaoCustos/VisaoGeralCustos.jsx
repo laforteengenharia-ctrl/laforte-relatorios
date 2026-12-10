@@ -3,12 +3,12 @@ import { supabase } from "../../services/supabase";
 import { obterTokenDrive } from "../../services/driveAuth";
 import GraficoPizza from "../../components/GraficoPizza/GraficoPizza";
 import { montarFatiasPizza } from "../../components/GraficoPizza/graficoPizzaUtils";
+import { interpretarData } from "../../utils/interpretarData";
 import {
   CATEGORIAS_CUSTO,
   formatarMoeda,
   percentual,
   valorLancamento,
-  interpretarData,
   nomeDoMes,
   executarComLimite,
   buscarTodasAsLinhas,
