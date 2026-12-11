@@ -31,12 +31,13 @@
 
 /* Pedido do usuário em 11/12/2026: com várias colunas na planilha de
    medição, pra digitar a quantidade era preciso rolar a tabela pra
-   direita e perder de vista o código/item sendo editado. Fix: Código e
-   Item (as 2 primeiras colunas) ficam fixos na rolagem horizontal — e o
-   cabeçalho fica fixo na rolagem vertical — e a célula editável ganhou
-   um fundo destacado pra ser fácil de achar. Largura é sempre `width`
-   fixo (nunca só `max-width`), igual nas células de cabeçalho e de
-   dados — com table-layout:auto (o padrão), max-width sozinho só no
+   direita e perder de vista o código/serviço sendo editado. Fix: Código
+   e Serviços (as 2 primeiras colunas) ficam fixos na rolagem horizontal
+   — e o cabeçalho (2 linhas, igual ao boletim oficial da CASAN:
+   grupo/subcoluna) fica fixo na rolagem vertical — e a célula editável
+   ganhou um fundo destacado pra ser fácil de achar. Largura é sempre
+   `width` fixo (nunca só `max-width`), igual nas células de cabeçalho e
+   de dados — com table-layout:auto (o padrão), max-width sozinho só no
    cabeçalho deixava a coluna de dados maior que o campo (texto do
    cabeçalho e conteúdo da célula disputando a largura "certa" de jeitos
    diferentes) e quebrava o alinhamento das colunas seguintes. Escopado
@@ -45,21 +46,32 @@
 .medicao-contrato-tabela-wrap-medicao { max-height: 70vh; overflow-y: auto; }
 .medicao-contrato-tabela-medicao thead th {
   position: sticky;
-  top: 0;
   z-index: 2;
 }
-.medicao-contrato-tabela-medicao th:nth-child(1),
+/* Cabeçalho em 2 linhas (grupo "Previsto/Realização no período/Qtd.
+   acumulada" + subcoluna "Quant./Custo/Anterior/Atual") — a 2ª linha
+   gruda logo abaixo da 1ª na rolagem vertical, não em cima dela. A 1ª
+   linha ganha uma altura EXPLÍCITA (não só o que o conteúdo pede) —
+   sem isso, as células com rowspan="2" (Código/Serviços/Un/Preço
+   unitário) distribuíam a altura entre as 2 linhas de um jeito que não
+   batia com a altura "natural" da 1ª linha sozinha, e sobrava uma
+   friesta de 4-5px por onde uma linha da tabela aparecia por trás dos
+   dois cabeçalhos fixos ao rolar pra baixo (visto no preview local).
+   Com altura fixa nos dois, a 2ª linha gruda exatamente onde a 1ª
+   termina, sem vão. */
+.medicao-contrato-tabela-medicao thead tr:nth-child(1) th { top: 0; height: 40px; }
+.medicao-contrato-tabela-medicao thead tr:nth-child(2) th { top: 40px; }
+.medicao-contrato-tabela-medicao thead th[colSpan] { text-align: center; }
+
+.medicao-contrato-tabela-medicao thead tr:nth-child(1) th:nth-child(1),
 .medicao-contrato-tabela-medicao tr.medicao-contrato-linha-item > td:nth-child(1) {
   width: 78px;
   min-width: 78px;
   max-width: 78px;
-}
-.medicao-contrato-tabela-medicao th:nth-child(1),
-.medicao-contrato-tabela-medicao tr.medicao-contrato-linha-item > td:nth-child(1) {
   position: sticky;
   left: 0;
 }
-.medicao-contrato-tabela-medicao th:nth-child(2),
+.medicao-contrato-tabela-medicao thead tr:nth-child(1) th:nth-child(2),
 .medicao-contrato-tabela-medicao tr.medicao-contrato-linha-item > td:nth-child(2) {
   width: 260px;
   min-width: 260px;
@@ -69,8 +81,8 @@
   left: 78px;
   box-shadow: 2px 0 6px rgba(22, 36, 52, .08);
 }
-.medicao-contrato-tabela-medicao thead th:nth-child(1),
-.medicao-contrato-tabela-medicao thead th:nth-child(2) {
+.medicao-contrato-tabela-medicao thead tr:nth-child(1) th:nth-child(1),
+.medicao-contrato-tabela-medicao thead tr:nth-child(1) th:nth-child(2) {
   z-index: 3;
 }
 .medicao-contrato-tabela-medicao tr.medicao-contrato-linha-item > td:nth-child(1),
@@ -78,23 +90,24 @@
   z-index: 1;
   background: #fff;
 }
-/* Coluna 3 = "Realização no período" (a única editável) — largura fixa
-   igual ao campo (110px) + o espaçamento da célula, e o cabeçalho quebra
-   em 2 linhas em vez de forçar a coluna a ficar larga demais. */
-.medicao-contrato-tabela-medicao th:nth-child(3),
-.medicao-contrato-tabela-medicao tr.medicao-contrato-linha-item > td:nth-child(3) {
+/* Coluna 7 = "Realização no período — Quant." (a única editável) —
+   largura fixa igual ao campo (110px) + o espaçamento da célula, e o
+   cabeçalho ("Quant.", 3º th da 2ª linha do cabeçalho) quebra em linha
+   se precisar em vez de forçar a coluna a ficar larga demais. */
+.medicao-contrato-tabela-medicao thead tr:nth-child(2) th:nth-child(3),
+.medicao-contrato-tabela-medicao tr.medicao-contrato-linha-item > td:nth-child(7) {
   width: 134px;
   min-width: 134px;
   max-width: 134px;
 }
-.medicao-contrato-tabela-medicao thead th:nth-child(3) {
+.medicao-contrato-tabela-medicao thead tr:nth-child(2) th:nth-child(3) {
   white-space: normal;
 }
 .medicao-contrato-tabela-medicao tr.medicao-contrato-linha-item > td.medicao-contrato-celula-editavel {
   background: #eef6f6;
 }
 @media (max-width: 620px) {
-  .medicao-contrato-tabela-medicao th:nth-child(2),
+  .medicao-contrato-tabela-medicao thead tr:nth-child(1) th:nth-child(2),
   .medicao-contrato-tabela-medicao tr.medicao-contrato-linha-item > td:nth-child(2) {
     width: 160px;
     min-width: 160px;

@@ -543,6 +543,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     });
     return grupos.map((grupo) => ({
       ...grupo,
+      subtotalPrevisto: grupo.calculos.reduce((soma, calc) => soma + calc.valorTotalItem, 0),
       subtotalAcumulado: grupo.calculos.reduce((soma, calc) => soma + calc.valorAcumuladoAtual, 0),
       subtotalMedicaoAtual: grupo.calculos.reduce((soma, calc) => soma + calc.valorNestaMedicao, 0),
     }));
@@ -1781,6 +1782,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         alterarQuantidade={alterarQuantidade}
         edicaoPeriodo={edicaoPeriodo}
         alterarQuantidadePeriodo={alterarQuantidadePeriodo}
+        totalOrcamento={totalOrcamento}
         totalAcumuladoAtual={totalAcumuladoAtual}
         totalMedicaoAtual={totalMedicaoAtual}
         percentualAcumuladoGeral={percentualAcumuladoGeral}
