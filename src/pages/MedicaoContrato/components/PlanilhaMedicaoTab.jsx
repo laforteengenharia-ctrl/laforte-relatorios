@@ -34,6 +34,8 @@ export default function PlanilhaMedicaoTab({
   gruposMedicao,
   edicaoAtual,
   alterarQuantidade,
+  edicaoPeriodo,
+  alterarQuantidadePeriodo,
   totalAcumuladoAtual,
   totalMedicaoAtual,
   percentualAcumuladoGeral,
@@ -147,7 +149,8 @@ export default function PlanilhaMedicaoTab({
                           <tr>
                             <th scope="col">Código</th>
                             <th scope="col">Item</th>
-                            <th scope="col">Qtd. acumulada até esta medição</th>
+                            <th scope="col">Realização no período</th>
+                            <th scope="col">Qtd. acumulada</th>
                             <th scope="col">Qtd. contratada</th>
                             <th scope="col">% executado</th>
                             <th scope="col">Valor acumulado</th>
@@ -159,7 +162,7 @@ export default function PlanilhaMedicaoTab({
                           <tbody key={indiceGrupo}>
                             {grupo.linhasCabecalho.map((linha, indiceLinha) => (
                               <tr key={indiceLinha} className="medicao-contrato-secao-cabecalho">
-                                <td colSpan="8" style={{ fontWeight: linha.negrito ? 700 : 400 }}>
+                                <td colSpan="9" style={{ fontWeight: linha.negrito ? 700 : 400 }}>
                                   {linha.texto}
                                 </td>
                               </tr>
@@ -173,16 +176,18 @@ export default function PlanilhaMedicaoTab({
                                   {calc.item.descricao}
                                   <span className="medicao-contrato-unidade"> ({calc.item.unidade || "un"})</span>
                                 </td>
-                                <td data-label="Qtd. acumulada até esta medição" className="medicao-contrato-celula-editavel">
+                                <td data-label="Realização no período" className="medicao-contrato-celula-editavel">
                                   <input
                                     type="number"
-                                    min="0"
                                     step="0.0001"
                                     className={calc.excedeContratado ? "medicao-contrato-input-alerta" : ""}
-                                    value={edicaoAtual[calc.item.id] ?? ""}
-                                    onChange={(e) => alterarQuantidade(calc.item.id, e.target.value)}
-                                    title={calc.excedeContratado ? "Quantidade acima da contratada" : undefined}
+                                    value={edicaoPeriodo[calc.item.id] ?? ""}
+                                    onChange={(e) => alterarQuantidadePeriodo(calc.item.id, e.target.value)}
+                                    title={calc.excedeContratado ? "Quantidade acumulada acima da contratada" : undefined}
                                   />
+                                </td>
+                                <td data-label="Qtd. acumulada" className="medicao-contrato-valor">
+                                  {formatarNumero(calc.acumuladaAtual, 4)}
                                 </td>
                                 <td data-label="Qtd. contratada" className="medicao-contrato-valor">
                                   {formatarNumero(calc.item.quantidade_contratada, 4)}
@@ -202,7 +207,7 @@ export default function PlanilhaMedicaoTab({
                               </tr>
                             ))}
                             <tr className="medicao-contrato-secao-subtotal">
-                              <td colSpan="5">
+                              <td colSpan="6">
                                 Subtotal
                 {grupo.linhasCabecalho.length > 0
                   ? " — " + grupo.linhasCabecalho.map((linha) => linha.texto).join(" / ")
@@ -220,7 +225,7 @@ export default function PlanilhaMedicaoTab({
                         ))}
                         <tfoot>
                           <tr>
-                            <td colSpan="5">Total</td>
+                            <td colSpan="6">Total</td>
                             <td className="medicao-contrato-valor">
                               <strong>{formatarMoeda(totalAcumuladoAtual)}</strong>
                             </td>

@@ -65,8 +65,21 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
   const [quantidadesPorMedicao, setQuantidadesPorMedicao] = useState({});
   const [carregandoQuantidades, setCarregandoQuantidades] = useState(false);
 
-  // { [contratoItemId]: "valor digitado" } — só da medição selecionada
+  // { [contratoItemId]: "valor digitado" } — a quantidade ACUMULADA (total),
+  // só da medição selecionada. Continua sendo a "fonte da verdade" que é
+  // salva no banco (medicao_itens.quantidade_acumulada) — nada mudou aqui.
   const [edicaoAtual, setEdicaoAtual] = useState({});
+
+  // { [contratoItemId]: "valor digitado" } — pedido do usuário em
+  // 11/12/2026, ao comparar com o boletim de medição oficial da CASAN: lá
+  // quem se digita é a "Realização no Período" (só o que foi executado
+  // NESTE período), e o "Quant. Acumulada → Atual" é sempre CALCULADO
+  // (anterior + período), nunca digitado direto. Este campo é só o que
+  // aparece no input da planilha; ao mudar, alterarQuantidadePeriodo()
+  // já recalcula e grava o acumulado de verdade em edicaoAtual (que
+  // continua sendo o que persistirQuantidades() salva no banco — nenhuma
+  // mudança de schema, só de como o usuário preenche).
+  const [edicaoPeriodo, setEdicaoPeriodo] = useState({});
   const [salvandoQuantidades, setSalvandoQuantidades] = useState(false);
   const [erroSalvarQuantidades, setErroSalvarQuantidades] = useState("");
   const [sucessoSalvar, setSucessoSalvar] = useState(false);
@@ -309,29 +322,62 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
     if (!medicaoSelecionadaId) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setEdicaoAtual({});
+      setEdicaoPeriodo({});
       return;
     }
     const salvos = quantidadesPorMedicao[String(medicaoSelecionadaId)] || {};
     const anteriores = medicaoAnterior ? quantidadesPorMedicao[String(medicaoAnterior.id)] || {} : {};
     const novo = {};
+    const novoPeriodo = {};
     itens.forEach((item) => {
+      const acumuladaAnteriorItem = Number(anteriores[String(item.id)]) || 0;
       const valorSalvo = salvos[String(item.id)];
       if (valorSalvo != null) {
         novo[item.id] = String(valorSalvo);
+        novoPeriodo[item.id] = String((Number(valorSalvo) || 0) - acumuladaAnteriorItem);
       } else {
         const valorAnterior = anteriores[String(item.id)];
         novo[item.id] = valorAnterior != null ? String(valorAnterior) : "";
+        novoPeriodo[item.id] = "0";
       }
     });
     setEdicaoAtual(novo);
+    setEdicaoPeriodo(novoPeriodo);
     setSucessoSalvar(false);
     setErroSalvarQuantidades("");
     setErroLancarReceber("");
   }, [medicaoSelecionadaId, itens, medicaoAnterior, quantidadesPorMedicao]);
 
+  // Quantidade acumulada da medição ANTERIOR pra um item — usada pelos dois
+  // "setters" abaixo pra manter edicaoAtual (acumulado, o que é salvo no
+  // banco) e edicaoPeriodo (realização no período, o que agora é digitado)
+  // sempre em sincronia, seja qual for o caminho que alterou o valor.
+  function obterAcumuladaAnterior(itemId) {
+    const anteriores = medicaoAnterior ? quantidadesPorMedicao[String(medicaoAnterior.id)] || {} : {};
+    return Number(anteriores[String(itemId)]) || 0;
+  }
+
+  // Grava a quantidade ACUMULADA (total) de um item — é o que persistirQuantidades()
+  // salva no banco. Usada pela sugestão da IA do memorial (que já raciocina
+  // em acumulado+incremento) — ao gravar, também recalcula e atualiza
+  // edicaoPeriodo, pra planilha não ficar com o campo "Realização no
+  // período" desatualizado depois de uma aplicação feita por lá.
   function alterarQuantidade(itemId, valor) {
     setSucessoSalvar(false);
     setEdicaoAtual((atual) => ({ ...atual, [itemId]: valor }));
+    const periodo = (Number(valor) || 0) - obterAcumuladaAnterior(itemId);
+    setEdicaoPeriodo((atual) => ({ ...atual, [itemId]: String(periodo) }));
+  }
+
+  // Pedido do usuário em 11/12/2026, comparando com o boletim de medição
+  // oficial da CASAN: o que se digita na planilha é a "Realização no
+  // Período" (só o executado NESTE período) — o acumulado (o que de fato
+  // é salvo no banco) é sempre calculado como anterior + este valor.
+  function alterarQuantidadePeriodo(itemId, valorPeriodo) {
+    setSucessoSalvar(false);
+    setEdicaoPeriodo((atual) => ({ ...atual, [itemId]: valorPeriodo }));
+    const novoAcumulado = obterAcumuladaAnterior(itemId) + (Number(valorPeriodo) || 0);
+    setEdicaoAtual((atual) => ({ ...atual, [itemId]: String(novoAcumulado) }));
   }
 
   // =====================================================
@@ -1733,6 +1779,8 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         gruposMedicao={gruposMedicao}
         edicaoAtual={edicaoAtual}
         alterarQuantidade={alterarQuantidade}
+        edicaoPeriodo={edicaoPeriodo}
+        alterarQuantidadePeriodo={alterarQuantidadePeriodo}
         totalAcumuladoAtual={totalAcumuladoAtual}
         totalMedicaoAtual={totalMedicaoAtual}
         percentualAcumuladoGeral={percentualAcumuladoGeral}
