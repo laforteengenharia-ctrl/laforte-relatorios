@@ -100,8 +100,21 @@ export function paginarPorAltura(linhas) {
 }
 
 // Junta legendas únicas (ignorando repetidas, sem diferenciar maiúsculas de
-// minúsculas) no formato "a, b e c", com a primeira letra da 2ª legenda em
-// diante em minúscula (a primeira mantém a capitalização original).
+// minúsculas) de fotos que caem na mesma linha/bloco do relatório.
+//
+// Duas formas de legenda convivem no sistema: fragmentos curtos sem ponto
+// final, digitados à mão antes da IA existir (ex.: "escavação da vala"), e
+// frases completas geradas pela IA desde 11/12/2026 (ex.: "Execução de
+// escavação com escavadeira."). Fragmentos continuam juntados no formato
+// "a, b e c", com a 2ª legenda em diante em minúscula. Frases completas NÃO
+// podem entrar nesse molde — juntar duas com " e " produzia um erro
+// ortográfico real (ponto final seguido de letra minúscula, ex.: "...
+// flangeadas. e recebimento..."), reportado pelo usuário em 11/12/2026.
+// Quando todas as legendas do grupo já terminam em pontuação de frase,
+// elas ficam cada uma como frase própria, só separadas por espaço,
+// mantendo pontuação e maiúsculas originais.
+const TERMINA_COM_PONTUACAO_DE_FRASE = /[.!?]["'”’)\]]?$/;
+
 export function formatarLegendas(legendas) {
   const unicas = [];
   const chaves = new Set();
@@ -113,10 +126,14 @@ export function formatarLegendas(legendas) {
       unicas.push(texto);
     }
   });
+  if (unicas.length === 0) return "";
+  if (unicas.length === 1) return unicas[0];
+  if (unicas.every((texto) => TERMINA_COM_PONTUACAO_DE_FRASE.test(texto))) {
+    return unicas.join(" ");
+  }
   const formatadas = unicas.map((texto, indice) =>
     indice === 0 ? texto : texto.charAt(0).toLocaleLowerCase("pt-BR") + texto.slice(1)
   );
-  if (formatadas.length < 2) return formatadas[0] || "";
   if (formatadas.length === 2) return `${formatadas[0]} e ${formatadas[1]}`;
   return `${formatadas.slice(0, -1).join(", ")} e ${formatadas[formatadas.length - 1]}`;
 }
