@@ -180,6 +180,28 @@ Deno.serve(async (request: Request) => {
     const frenteDescricao = textoOuVazio(frente?.nome, 160);
     const medicaoNumero = Number(medicao?.numero) || 0;
 
+    // Pedido do usuário em 11/12/2026, ao ver a sugestão de blocos na
+    // prática: ele mandou um print da sugestão (blocos "Locação de
+    // Equipamentos", "Elementos de Concreto e Aço", "Ferramentas e
+    // Consumíveis", com colunas Qtd/Valor Unitário/Valor Total — ou seja,
+    // um resumo de CUSTOS) ao lado de um print de um memorial de cálculo
+    // real da empresa (ex.: "REGULARIZAÇÃO DO CONCRETO..." com colunas
+    // Comprimento/Largura/Área; "DEMOLIÇÃO DE CONCRETO ARMADO" com
+    // Raio/Pi/Área/Altura/Volume) e disse: "não tem nada a ver com os
+    // dados que um memorial de cálculo solicita (...) itens que não tem
+    // na planilha não precisam entrar no memorial de cálculo". Conclusão:
+    // um memorial de cálculo é a CONTA DE MEDIDAS (comprimento, largura,
+    // altura, raio...) que resulta na área/volume/comprimento medido de um
+    // item do ORÇAMENTO do contrato — nunca um resumo de custo/dinheiro, e
+    // nunca um bloco pra algo que nem é item da planilha. E como este
+    // Edge Function não recebe as medidas reais de campo (só custos, itens
+    // do orçamento e legendas de fotos — nenhum desses tem comprimento,
+    // largura, altura etc.), a IA não tem como calcular o resultado: ela
+    // só monta o MOLDE certo (título do item + colunas de medida certas),
+    // e quem preenche os números é o usuário, depois de medir em campo
+    // (confirmado nas perguntas de escopo: "gerar o molde certo, vazio,
+    // pra eu preencher"). Os valores das linhas são sempre forçados pra
+    // null no código abaixo (nunca confiamos em número vindo da IA aqui).
     const instrucoes = [
       "Você ajuda uma construtora (La Forte Engenharia) a preparar o memorial de cálculo e a planilha de medição de um contrato de obras civis para a CASAN.",
       contratoDescricao ? `Contrato: ${contratoDescricao}.` : "",
@@ -193,15 +215,15 @@ Deno.serve(async (request: Request) => {
         : "",
       "A partir dos custos (e das fotos, quando houver) recebidos, produza DUAS sugestões (um RASCUNHO — alguém vai revisar e editar antes de salvar, então é aceitável não ter certeza absoluta):",
       "",
-      "A) \"blocos\": um memorial de cálculo — igual ao memorial da planilha oficial da CASAN — que organize os custos relevantes como prova do que foi executado nesta frente/medição. Cada bloco é um local/serviço (ex.: o nome de uma categoria de custo ou do serviço executado), com colunas de medida (ex.: \"Quantidade\", \"Valor unitário\", \"Valor total\", ou o que fizer mais sentido para aquele grupo de custos) e uma linha por lançamento de custo relevante (rótulo = descrição resumida do custo). Não invente números: use os valores recebidos (nas linhas, só os custos — as fotos não têm números, servem só para confirmar/ajustar o raciocínio). Agrupe custos parecidos no mesmo bloco; não crie um bloco para cada lançamento isolado se puderem ser agrupados.",
+      "A) \"blocos\": o ESQUELETO (molde vazio, sem nenhum número) de um memorial de cálculo de verdade — como o da planilha oficial da CASAN: uma conta de MEDIDAS DE CAMPO (comprimento, largura, altura, raio, diâmetro, profundidade...) que resulta na área/volume/comprimento medido de um serviço. NUNCA é um resumo de custo — jamais use colunas como \"Quantidade\" genérica, \"Valor unitário\" ou \"Valor total\", e jamais crie um bloco agrupando lançamentos de custo por categoria (isso NÃO é memorial de cálculo). Cada bloco corresponde a EXATAMENTE UM item da lista 2 (ITENS DO ORÇAMENTO) que pareça ter sido executado nesta frente/medição, com os custos (e fotos, se houver) como evidência — o mesmo critério do item B abaixo. NUNCA proponha um bloco para algo que não é um item dessa lista 2, e NUNCA proponha bloco para um item cuja unidade é só uma contagem simples sem cálculo geométrico por trás (ex.: \"un\", \"vb\", \"cj\", \"pç\") — nesses casos, não há memorial de cálculo a fazer, só a quantidade (cuidada no item B). Para cada bloco escolhido, informe: `contrato_item_id` (igual ao id recebido na lista 2) e `colunas`, as colunas de medida CERTAS pra calcular a quantidade daquele item específico, de acordo com a descrição e a unidade dele — exemplos: um item em m² de parede/piso retangular usa colunas como [\"Comprimento (m)\", \"Largura (m)\", \"Área (m²)\"]; um item circular (reservatório, tubulação) usa [\"Raio (m)\", \"Pi\", \"Área (m²)\"] ou, se também tiver volume, acrescente \"Altura (m)\" e \"Volume (m³)\"; um item em m³ de escavação/concreto usa [\"Comprimento (m)\", \"Largura (m)\", \"Altura (m)\", \"Volume (m³)\"]; um item em m linear usa só [\"Comprimento (m)\"]. Proponha também `linhas`: de 1 a poucas, cada uma só com um `rotulo` (nome do trecho/local onde esse item foi medido, ex. \"Parede 1\", \"Trecho Rua X\", ou um rótulo genérico \"Trecho 1\" se as fotos/custos não derem pista de mais de um trecho) — NÃO inclua nenhum número: você não recebe as medidas reais de campo, então é impossível calcular o resultado; é só o molde pronto pro usuário preencher depois de medir no local.",
       "B) \"itens\": para os itens do orçamento (lista 2) que os custos (e as fotos, quando ajudarem a confirmar) parecem comprovar execução, uma quantidade sugerida a ADICIONAR nesta medição (não é o acumulado total — é só a parte referente a este período, some ao que já está acumulado). Só sugira um item quando houver uma ligação razoavelmente clara entre os custos/fotos e aquele serviço (ex.: custos de \"tubo PVC\", \"conexões\", \"mão de obra hidráulica\", confirmados por fotos de uma vala com tubulação, sugerem o item de rede de água); nunca sugira o mesmo serviço duas vezes; no máximo " + LIMITE_ITENS_RESPOSTA + " itens; inclua uma justificativa curta citando os custos (e fotos, se usadas) no raciocínio.",
       "",
       "Regras importantes:",
-      "- Isto é só um rascunho para revisão humana — é aceitável sugerir poucos itens ou nenhum item quando os custos não derem uma base clara, e é melhor deixar de fora do que inventar.",
+      "- Isto é só um rascunho para revisão humana — é aceitável sugerir poucos blocos/itens ou nenhum quando os custos não derem uma base clara, e é melhor deixar de fora do que inventar.",
       "- Nunca sugira uma quantidade negativa.",
-      "- Nunca repita o mesmo contrato_item_id duas vezes na lista de itens.",
-      "- Use os ids exatamente como recebidos na lista de itens do orçamento (contrato_item_id = id recebido).",
-      `Retorne JSON estrito, sem comentários, no formato exato: {"blocos":[{"titulo":"","colunas":["",...],"linhas":[{"rotulo":"","valores":[0,...]}]}],"itens":[{"contrato_item_id":"","quantidade_periodo_sugerida":0,"justificativa":""}]}. No máximo ${LIMITE_BLOCOS_RESPOSTA} blocos, ${LIMITE_LINHAS_POR_BLOCO} linhas por bloco e ${LIMITE_COLUNAS_POR_BLOCO} colunas por bloco.`,
+      "- Nunca repita o mesmo contrato_item_id duas vezes dentro de \"blocos\", nem duas vezes dentro de \"itens\" (mas o mesmo item pode aparecer em ambas as listas, se fizer sentido).",
+      "- Use os ids exatamente como recebidos na lista de itens do orçamento (contrato_item_id = id recebido) — nunca invente um id.",
+      `Retorne JSON estrito, sem comentários, no formato exato: {"blocos":[{"contrato_item_id":"","colunas":["",...],"linhas":[{"rotulo":""}]}],"itens":[{"contrato_item_id":"","quantidade_periodo_sugerida":0,"justificativa":""}]}. No máximo ${LIMITE_BLOCOS_RESPOSTA} blocos, ${LIMITE_LINHAS_POR_BLOCO} linhas por bloco e ${LIMITE_COLUNAS_POR_BLOCO} colunas por bloco.`,
     ].filter(Boolean).join("\n");
 
     const corpoCustos = custosValidos
@@ -282,40 +304,57 @@ Deno.serve(async (request: Request) => {
       return Response.json({ error: "Não foi possível interpretar a sugestão gerada. Tente novamente." }, { status: 502, headers: corsHeaders });
     }
 
+    // idsPermitidos/itensPorId servem tanto pra validar "blocos" quanto
+    // "itens" abaixo: um bloco só pode existir se apontar pra um item que
+    // está de fato na lista 2 enviada (pedido do usuário em 11/12/2026:
+    // "itens que não tem na planilha não precisam entrar no memorial de
+    // cálculo") — o título do bloco também vem DESSE item (código +
+    // descrição reais), nunca de um texto livre que a IA tenha inventado.
+    const idsPermitidos = new Set(itensValidos.map((item) => item.id));
+    const itensPorId = new Map(itensValidos.map((item) => [item.id, item]));
+
     const blocosBrutos = Array.isArray(parseado?.blocos) ? parseado.blocos : [];
+    const idsUsadosBlocos = new Set<string>();
     const blocos = blocosBrutos
-      .slice(0, LIMITE_BLOCOS_RESPOSTA)
-      .map((bloco: { titulo?: string; colunas?: string[]; linhas?: { rotulo?: string; valores?: number[] }[] }) => {
-        const titulo = textoOuVazio(bloco?.titulo, 160);
+      .map((bloco: { contrato_item_id?: string; colunas?: string[]; linhas?: { rotulo?: string }[] }) => {
+        const id = String(bloco?.contrato_item_id ?? "");
+        const item = itensPorId.get(id);
+        if (!item || idsUsadosBlocos.has(id)) return null;
+
         const colunas = Array.isArray(bloco?.colunas)
           ? bloco.colunas.map((coluna) => textoOuVazio(coluna, 40)).filter(Boolean).slice(0, LIMITE_COLUNAS_POR_BLOCO)
           : [];
-        const linhas = Array.isArray(bloco?.linhas)
-          ? bloco.linhas
-              .map((linha) => ({
-                rotulo: textoOuVazio(linha?.rotulo, 200),
-                valores: colunas.map((_, indiceColuna) => {
-                  const valor = Array.isArray(linha?.valores) ? linha.valores[indiceColuna] : undefined;
-                  return Number.isFinite(Number(valor)) ? Number(valor) : null;
-                }),
-              }))
-              .filter((linha) => linha.rotulo)
-              .slice(0, LIMITE_LINHAS_POR_BLOCO)
-          : [];
-        return { titulo, colunas, linhas };
-      })
-      .filter((bloco) => bloco.titulo && bloco.linhas.length > 0);
+        if (!colunas.length) return null;
 
-    const idsPermitidos = new Set(itensValidos.map((item) => item.id));
-    const idsUsados = new Set<string>();
+        const rotulos = (Array.isArray(bloco?.linhas) ? bloco.linhas : [])
+          .map((linha) => textoOuVazio(linha?.rotulo, 200))
+          .filter(Boolean)
+          .slice(0, LIMITE_LINHAS_POR_BLOCO);
+        // Este Edge Function nunca recebe medidas reais de campo (comprimento,
+        // largura, altura etc.) — então os valores das linhas são sempre
+        // null, nunca um número vindo da resposta da IA. É só o molde da
+        // tabela, pronto pro usuário preencher depois de medir no local.
+        const linhas = (rotulos.length ? rotulos : ["Trecho 1"]).map((rotulo) => ({
+          rotulo,
+          valores: colunas.map(() => null),
+        }));
+
+        idsUsadosBlocos.add(id);
+        const titulo = `${item.codigo ? item.codigo + " — " : ""}${item.descricao}`.slice(0, 200);
+        return { contrato_item_id: id, titulo, colunas, linhas };
+      })
+      .filter(Boolean)
+      .slice(0, LIMITE_BLOCOS_RESPOSTA);
+
+    const idsUsadosItens = new Set<string>();
     const itensBrutos = Array.isArray(parseado?.itens) ? parseado.itens : [];
     const itensSugeridos = itensBrutos
       .map((item: { contrato_item_id?: string; quantidade_periodo_sugerida?: number; justificativa?: string }) => {
         const id = String(item?.contrato_item_id ?? "");
-        if (!idsPermitidos.has(id) || idsUsados.has(id)) return null;
+        if (!idsPermitidos.has(id) || idsUsadosItens.has(id)) return null;
         const quantidade = Number(item?.quantidade_periodo_sugerida);
         if (!Number.isFinite(quantidade) || quantidade < 0) return null;
-        idsUsados.add(id);
+        idsUsadosItens.add(id);
         return {
           contrato_item_id: id,
           quantidade_periodo_sugerida: quantidade,
