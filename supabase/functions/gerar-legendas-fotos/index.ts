@@ -86,7 +86,22 @@ Deno.serve(async (request: Request) => {
       partesImagens.push({ inline_data: { mime_type: mimeType, data: combinacao[2] } });
     }
 
-    const instrucoes = "Analise cada imagem de obra e crie uma legenda curta, profissional e factual em português brasileiro, apropriada para relatório fotográfico. Descreva apenas o que for visualmente observável; não invente materiais, local, etapa ou causa. Não inclua o nome do arquivo. Retorne JSON no formato {\"legendas\":[{\"id\":\"id recebido\",\"legenda\":\"texto\"}]}, com exatamente uma legenda para cada id fornecido, na mesma ordem em que as imagens foram enviadas.";
+    // Pedido do usuário em 11/12/2026, ao ver a legenda de uma foto de
+    // escavadeira sobre uma vala ("Escavadeira posicionada sobre vala com
+    // tubulação e conexão flangeada expostas."): ele queria algo como
+    // "Execução de escavação com escavadeira" — ou seja, nomear o SERVIÇO
+    // sendo executado (padrão de relatório fotográfico de obra/RDO), não só
+    // descrever os objetos parados na cena. Ajustado o prompt com exemplos
+    // (few-shot) para fixar esse estilo, mantendo a regra de não inventar
+    // nada que não dê para confirmar pela própria imagem.
+    const instrucoes = `Você gera legendas para fotos de obra de uma construtora, no estilo usado em relatórios fotográficos de obra (RDO/memorial fotográfico). A legenda deve nomear o SERVIÇO ou ETAPA DE EXECUÇÃO retratado na foto, começando por uma ação (ex.: "Execução de escavação...", "Instalação de...", "Assentamento de...", "Reaterro de...", "Concretagem de...", "Montagem de..."), e não apenas descrever os objetos parados na cena. Baseie-se somente no que é visualmente observável — não invente serviço, material, medida ou causa que não dê para confirmar pela imagem —, mas interprete a cena como um profissional de obra faria, perguntando-se: "que atividade de execução está sendo retratada aqui?". Cite o equipamento ou material visível quando ajudar a identificar a atividade (ex.: "com escavadeira", "tubulação de PVC"). Seja curto, uma frase só. Não inclua o nome do arquivo.
+
+Exemplos do estilo esperado:
+- Foto de uma escavadeira sobre uma vala aberta com tubo exposto: "Execução de escavação com escavadeira para exposição de tubulação existente."
+- Foto de um trabalhador conectando tubos de PVC: "Instalação de tubulação de PVC na rede de água."
+- Foto de uma vala sendo fechada com terra: "Reaterro de vala após execução do serviço."
+
+Retorne JSON no formato {"legendas":[{"id":"id recebido","legenda":"texto"}]}, com exatamente uma legenda para cada id fornecido, na mesma ordem em que as imagens foram enviadas.`;
 
     const corpoRequisicaoGemini = JSON.stringify({
       contents: [{ parts: [{ text: instrucoes }, ...partesImagens] }],
