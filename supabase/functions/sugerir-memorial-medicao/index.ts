@@ -24,6 +24,8 @@ const corsHeaders = {
 
 const LIMITE_CUSTOS = 300;
 const LIMITE_ITENS_CONTRATO = 1000;
+const LIMITE_LEGENDAS_FOTOS = 300;
+const LIMITE_CARACTERES_LEGENDA_FOTO = 300;
 const LIMITE_BLOCOS_RESPOSTA = 15;
 const LIMITE_LINHAS_POR_BLOCO = 80;
 const LIMITE_COLUNAS_POR_BLOCO = 6;
@@ -108,6 +110,7 @@ Deno.serve(async (request: Request) => {
     const medicao = body?.medicao as { numero?: number } | undefined;
     const custosEntrada = body?.custos as CustoEntrada[] | undefined;
     const itensContratoEntrada = body?.itensContrato as ItemContratoEntrada[] | undefined;
+    const legendasFotosEntrada = body?.legendasFotos as string[] | undefined;
 
     if (!Array.isArray(custosEntrada) || custosEntrada.length < 1 || custosEntrada.length > LIMITE_CUSTOS) {
       return Response.json(
@@ -160,6 +163,17 @@ Deno.serve(async (request: Request) => {
       );
     }
 
+    // Legendas das fotos já selecionadas desta frente/medição em Relatórios
+    // fotográficos — opcional (pedido do usuário em 11/12/2026, para a
+    // sugestão ficar mais correta além de só olhar os custos). Sem elas, a
+    // função continua funcionando normalmente, só com os custos.
+    const legendasFotosValidas = Array.isArray(legendasFotosEntrada)
+      ? legendasFotosEntrada
+          .map((legenda) => textoOuVazio(legenda, LIMITE_CARACTERES_LEGENDA_FOTO))
+          .filter(Boolean)
+          .slice(0, LIMITE_LEGENDAS_FOTOS)
+      : [];
+
     const contratoDescricao = textoOuVazio(contrato?.numero, 60)
       ? `Contrato ${textoOuVazio(contrato?.numero, 60)}${textoOuVazio(contrato?.nome, 160) ? " — " + textoOuVazio(contrato?.nome, 160) : ""}`
       : "";
@@ -171,13 +185,16 @@ Deno.serve(async (request: Request) => {
       contratoDescricao ? `Contrato: ${contratoDescricao}.` : "",
       frenteDescricao ? `Frente (local/obra dentro do contrato): ${frenteDescricao}.` : "",
       medicaoNumero ? `Medição nº ${medicaoNumero}.` : "",
-      "Você recebe duas listas:",
+      "Você recebe até três listas:",
       "1) CUSTOS: os lançamentos de custo (compras de materiais, mão de obra, serviços de terceiros etc.) registrados nesta frente durante esta medição — descrição, categoria, quantidade, unidade e valor unitário.",
       "2) ITENS DO ORÇAMENTO: a planilha de preços deste contrato (código, seção, descrição, unidade, quantidade contratada e quantidade já acumulada em medições anteriores, incluindo o que já estiver preenchido nesta medição).",
-      "A partir SOMENTE dos custos recebidos, produza DUAS sugestões (um RASCUNHO — alguém vai revisar e editar antes de salvar, então é aceitável não ter certeza absoluta):",
+      legendasFotosValidas.length
+        ? "3) FOTOS: as legendas das fotos já selecionadas desta frente nesta medição (texto escrito por quem tirou/revisou a foto, descrevendo o que aparece nela) — use-as como evidência do que foi executado, cruzando com os custos."
+        : "",
+      "A partir dos custos (e das fotos, quando houver) recebidos, produza DUAS sugestões (um RASCUNHO — alguém vai revisar e editar antes de salvar, então é aceitável não ter certeza absoluta):",
       "",
-      "A) \"blocos\": um memorial de cálculo — igual ao memorial da planilha oficial da CASAN — que organize os custos relevantes como prova do que foi executado nesta frente/medição. Cada bloco é um local/serviço (ex.: o nome de uma categoria de custo ou do serviço executado), com colunas de medida (ex.: \"Quantidade\", \"Valor unitário\", \"Valor total\", ou o que fizer mais sentido para aquele grupo de custos) e uma linha por lançamento de custo relevante (rótulo = descrição resumida do custo). Não invente números: use os valores recebidos. Agrupe custos parecidos no mesmo bloco; não crie um bloco para cada lançamento isolado se puderem ser agrupados.",
-      "B) \"itens\": para os itens do orçamento (lista 2) que os custos recebidos parecem comprovar execução, uma quantidade sugerida a ADICIONAR nesta medição (não é o acumulado total — é só a parte referente a este período, some ao que já está acumulado). Só sugira um item quando houver uma ligação razoavelmente clara entre os custos e aquele serviço (ex.: custos de \"tubo PVC\", \"conexões\", \"mão de obra hidráulica\" sugerem o item de rede de água); nunca sugira o mesmo serviço duas vezes; no máximo " + LIMITE_ITENS_RESPOSTA + " itens; inclua uma justificativa curta citando os custos usados no raciocínio.",
+      "A) \"blocos\": um memorial de cálculo — igual ao memorial da planilha oficial da CASAN — que organize os custos relevantes como prova do que foi executado nesta frente/medição. Cada bloco é um local/serviço (ex.: o nome de uma categoria de custo ou do serviço executado), com colunas de medida (ex.: \"Quantidade\", \"Valor unitário\", \"Valor total\", ou o que fizer mais sentido para aquele grupo de custos) e uma linha por lançamento de custo relevante (rótulo = descrição resumida do custo). Não invente números: use os valores recebidos (nas linhas, só os custos — as fotos não têm números, servem só para confirmar/ajustar o raciocínio). Agrupe custos parecidos no mesmo bloco; não crie um bloco para cada lançamento isolado se puderem ser agrupados.",
+      "B) \"itens\": para os itens do orçamento (lista 2) que os custos (e as fotos, quando ajudarem a confirmar) parecem comprovar execução, uma quantidade sugerida a ADICIONAR nesta medição (não é o acumulado total — é só a parte referente a este período, some ao que já está acumulado). Só sugira um item quando houver uma ligação razoavelmente clara entre os custos/fotos e aquele serviço (ex.: custos de \"tubo PVC\", \"conexões\", \"mão de obra hidráulica\", confirmados por fotos de uma vala com tubulação, sugerem o item de rede de água); nunca sugira o mesmo serviço duas vezes; no máximo " + LIMITE_ITENS_RESPOSTA + " itens; inclua uma justificativa curta citando os custos (e fotos, se usadas) no raciocínio.",
       "",
       "Regras importantes:",
       "- Isto é só um rascunho para revisão humana — é aceitável sugerir poucos itens ou nenhum item quando os custos não derem uma base clara, e é melhor deixar de fora do que inventar.",
@@ -204,8 +221,12 @@ Deno.serve(async (request: Request) => {
       )
       .join("\n");
 
+    const corpoFotos = legendasFotosValidas.length
+      ? `\n\nFOTOS (legendas das fotos selecionadas desta frente/medição):\n${legendasFotosValidas.map((legenda, indice) => `${indice + 1}. ${legenda}`).join("\n")}`
+      : "";
+
     const corpoRequisicaoGemini = JSON.stringify({
-      contents: [{ parts: [{ text: `${instrucoes}\n\nCUSTOS:\n${corpoCustos}\n\nITENS DO ORÇAMENTO:\n${corpoItens}` }] }],
+      contents: [{ parts: [{ text: `${instrucoes}\n\nCUSTOS:\n${corpoCustos}\n\nITENS DO ORÇAMENTO:\n${corpoItens}${corpoFotos}` }] }],
       generationConfig: { response_mime_type: "application/json", maxOutputTokens: 4000 },
     });
 

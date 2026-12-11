@@ -268,6 +268,46 @@ export default function MedicaoMemorial({
     [custosFrente]
   );
 
+  // Legendas das fotos já selecionadas desta frente/medição (Relatórios
+  // fotográficos — tabela relatorio_fotos, preenchida/gerada por lá) — pedido
+  // do usuário em 11/12/2026: usar o texto das fotos, além dos custos, para a
+  // sugestão da IA ficar mais correta. Só o texto (não as imagens): opção
+  // escolhida por ser mais rápida e não precisar de novas chamadas de IA por
+  // imagem.
+  const [legendasFotosFrente, setLegendasFotosFrente] = useState([]);
+  const [carregandoLegendasFotos, setCarregandoLegendasFotos] = useState(false);
+
+  useEffect(() => {
+    let ativo = true;
+    async function carregarLegendasFotos() {
+      if (!frenteSelecionada?.id || !medicaoId) {
+        setLegendasFotosFrente([]);
+        return;
+      }
+      setCarregandoLegendasFotos(true);
+      try {
+        const { data, error } = await supabase
+          .from("relatorio_fotos")
+          .select("legenda")
+          .eq("frente_id", Number(frenteSelecionada.id))
+          .eq("medicao_id", Number(medicaoId))
+          .order("ordem", { ascending: true });
+        if (error) throw error;
+        const legendas = (data || []).map((item) => (item.legenda || "").trim()).filter(Boolean);
+        if (ativo) setLegendasFotosFrente(legendas);
+      } catch (erro) {
+        console.error("Não foi possível carregar as legendas das fotos desta frente/medição:", erro);
+        if (ativo) setLegendasFotosFrente([]);
+      } finally {
+        if (ativo) setCarregandoLegendasFotos(false);
+      }
+    }
+    carregarLegendasFotos();
+    return () => {
+      ativo = false;
+    };
+  }, [frenteSelecionada?.id, medicaoId]);
+
   // =====================================================
   // SUGESTÃO POR IA (Gemini, nível gratuito) — pedido do usuário em
   // 11/12/2026. Nunca grava sozinha: só preenche um rascunho (blocos locais
@@ -314,6 +354,7 @@ export default function MedicaoMemorial({
           medicao: { numero: medicaoNumero },
           custos: custosParaEnviar,
           itensContrato: itensParaEnviar,
+          legendasFotos: legendasFotosFrente,
         },
         headers: { Authorization: `Bearer ${tokenAcesso}` },
       });
@@ -649,6 +690,14 @@ export default function MedicaoMemorial({
               </button>
             )}
           </div>
+
+          {!carregandoLegendasFotos && custosFrente.length > 0 && (
+            <p className="memorial-legendas-fotos-info">
+              {legendasFotosFrente.length > 0
+                ? `📷 ${legendasFotosFrente.length} legenda(s) de fotos desta frente/medição também serão consideradas na sugestão.`
+                : "📷 Nenhuma foto com legenda selecionada ainda nesta frente/medição (Relatórios fotográficos) — a sugestão vai usar só os custos."}
+            </p>
+          )}
 
           {carregandoCustos ? (
             <div className="medicao-contrato-vazio">Consultando os custos desta frente...</div>

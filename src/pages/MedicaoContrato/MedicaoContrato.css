@@ -172,6 +172,7 @@
 .memorial-custos-frente { margin-bottom: 26px; padding-bottom: 20px; border-bottom: 1px solid #eef1f4; }
 .memorial-custos-cabecalho { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .memorial-custos-cabecalho h3 { margin: 0; font-size: 15.5px; color: #33322e; }
+.memorial-legendas-fotos-info { margin: 0 0 12px; color: #635f58; font-size: 12.5px; }
 
 .memorial-sugestao-ia { margin-top: 18px; padding: 16px; background: #faf8ff; border: 1px solid #e4defa; border-radius: 10px; }
 .memorial-sugestao-ia h4 { margin: 0 0 10px; font-size: 14.5px; color: #4c1d95; }
