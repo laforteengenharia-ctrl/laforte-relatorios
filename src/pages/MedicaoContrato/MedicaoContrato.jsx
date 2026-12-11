@@ -1722,6 +1722,7 @@ export default function MedicaoContrato({ contratoSelecionado, voltar, abrirRela
         abrirRelatorios={abrirRelatorios}
         medicaoSelecionadaId={medicaoSelecionadaId}
         itens={itens}
+        contratoSelecionado={contratoSelecionado}
         medicaoAnterior={medicaoAnterior}
         termoBusca={termoBusca}
         setTermoBusca={setTermoBusca}

@@ -1,0 +1,312 @@
+// Sugere, a partir dos custos (produtos e serviços) lançados numa frente
+// durante uma medição, o que entrar no memorial de cálculo daquela frente e
+// quais itens do orçamento do contrato (e em que quantidade) devem ser
+// lançados nesta medição.
+//
+// Pedido do usuário em 11/12/2026: "preciso que na aba de memorial de
+// cálculo e medição converse com os custo de cada frente, pois memorial de
+// cálculo tem que ser realizado por frente. Preciso que ele veja os
+// produtos e serviços nos custos da medição atual e indique o que deve ser
+// usado no memorial de cálculo e itens a serem inseridos dentro da
+// medição." Ele confirmou, nas perguntas de escopo: sugestão por IA
+// revisável (nunca grava sozinho — só preenche um rascunho na tela, que o
+// usuário confirma e salva do jeito que já fazia).
+//
+// Mesmo padrão (Gemini, nível gratuito do Google) já usado em
+// processar-nota-fiscal e gerar-legendas-fotos: modelos candidatos +
+// retentativa em 503/429. É só texto (sem imagem), então o pedido ao Gemini
+// é mais simples que o de legendas.
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const LIMITE_CUSTOS = 300;
+const LIMITE_ITENS_CONTRATO = 1000;
+const LIMITE_BLOCOS_RESPOSTA = 15;
+const LIMITE_LINHAS_POR_BLOCO = 80;
+const LIMITE_COLUNAS_POR_BLOCO = 6;
+const LIMITE_ITENS_RESPOSTA = 40;
+
+type CustoEntrada = {
+  descricao?: string;
+  categoria?: string;
+  unidade?: string;
+  quantidade?: number;
+  valor_unitario?: number;
+  valor?: number;
+  data?: string;
+};
+
+type ItemContratoEntrada = {
+  id?: string | number;
+  codigo?: string;
+  secao?: string;
+  descricao?: string;
+  unidade?: string;
+  quantidade_contratada?: number;
+  quantidade_atual?: number;
+};
+
+function textoOuVazio(valor: unknown, limite: number): string {
+  return typeof valor === "string" ? valor.trim().slice(0, limite) : "";
+}
+
+function numeroOuZero(valor: unknown): number {
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? numero : 0;
+}
+
+function aguardar(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Mesmo motivo de processar-nota-fiscal/index.ts e gerar-legendas-fotos/index.ts:
+// o nível gratuito do Gemini às vezes responde 503/429, e a Google já trocou o
+// nome do modelo "flash" gratuito mais de uma vez sem aviso — por isso uma
+// lista de modelos candidatos, na ordem de preferência, em vez de um nome fixo.
+const MODELOS_GEMINI_EM_ORDEM = [
+  "gemini-3.8-flash",
+  "gemini-flash-latest",
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite",
+];
+
+async function chamarGeminiComRetentativa(url: string, opcoes: RequestInit, tentativas = 3): Promise<Response> {
+  let ultimaResposta: Response | null = null;
+  for (let tentativa = 1; tentativa <= tentativas; tentativa++) {
+    const resposta = await fetch(url, opcoes);
+    if (resposta.status !== 503 && resposta.status !== 429) return resposta;
+    ultimaResposta = resposta;
+    if (tentativa < tentativas) await aguardar(1500 * tentativa);
+  }
+  return ultimaResposta as Response;
+}
+
+function ocultarChave(texto: string, apiKey: string): string {
+  return texto.replace(new RegExp(apiKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), "[chave ocultada]");
+}
+
+Deno.serve(async (request: Request) => {
+  if (request.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+  if (request.method !== "POST") {
+    return Response.json({ error: "Método não permitido." }, { status: 405, headers: corsHeaders });
+  }
+
+  const apiKey = Deno.env.get("GEMINI_API_KEY");
+  if (!apiKey) {
+    return Response.json({ error: "A chave GEMINI_API_KEY não foi configurada na Edge Function." }, { status: 500, headers: corsHeaders });
+  }
+
+  try {
+    const body = await request.json();
+    const contrato = body?.contrato as { numero?: string; nome?: string } | undefined;
+    const frente = body?.frente as { nome?: string } | undefined;
+    const medicao = body?.medicao as { numero?: number } | undefined;
+    const custosEntrada = body?.custos as CustoEntrada[] | undefined;
+    const itensContratoEntrada = body?.itensContrato as ItemContratoEntrada[] | undefined;
+
+    if (!Array.isArray(custosEntrada) || custosEntrada.length < 1 || custosEntrada.length > LIMITE_CUSTOS) {
+      return Response.json(
+        { error: `Envie de 1 a ${LIMITE_CUSTOS} lançamentos de custo por chamada.` },
+        { status: 400, headers: corsHeaders },
+      );
+    }
+    if (!Array.isArray(itensContratoEntrada) || itensContratoEntrada.length < 1 || itensContratoEntrada.length > LIMITE_ITENS_CONTRATO) {
+      return Response.json(
+        { error: `Envie de 1 a ${LIMITE_ITENS_CONTRATO} itens do orçamento do contrato.` },
+        { status: 400, headers: corsHeaders },
+      );
+    }
+
+    const custosValidos = custosEntrada
+      .map((custo) => ({
+        descricao: textoOuVazio(custo?.descricao, 300),
+        categoria: textoOuVazio(custo?.categoria, 60),
+        unidade: textoOuVazio(custo?.unidade, 20),
+        quantidade: numeroOuZero(custo?.quantidade),
+        valor_unitario: numeroOuZero(custo?.valor_unitario),
+        valor: custo?.valor != null ? numeroOuZero(custo.valor) : null,
+        data: textoOuVazio(custo?.data, 20),
+      }))
+      .filter((custo) => custo.descricao);
+
+    if (!custosValidos.length) {
+      return Response.json(
+        { error: "Nenhum dos lançamentos de custo enviados tem descrição." },
+        { status: 422, headers: corsHeaders },
+      );
+    }
+
+    const itensValidos = itensContratoEntrada
+      .map((item) => ({
+        id: textoOuVazio(item?.id, 40) || (Number.isFinite(Number(item?.id)) ? String(item?.id) : ""),
+        codigo: textoOuVazio(item?.codigo, 40),
+        secao: textoOuVazio(item?.secao, 160),
+        descricao: textoOuVazio(item?.descricao, 300),
+        unidade: textoOuVazio(item?.unidade, 20),
+        quantidade_contratada: numeroOuZero(item?.quantidade_contratada),
+        quantidade_atual: numeroOuZero(item?.quantidade_atual),
+      }))
+      .filter((item) => item.id && item.descricao);
+
+    if (!itensValidos.length) {
+      return Response.json(
+        { error: "Nenhum dos itens do orçamento enviados é válido." },
+        { status: 422, headers: corsHeaders },
+      );
+    }
+
+    const contratoDescricao = textoOuVazio(contrato?.numero, 60)
+      ? `Contrato ${textoOuVazio(contrato?.numero, 60)}${textoOuVazio(contrato?.nome, 160) ? " — " + textoOuVazio(contrato?.nome, 160) : ""}`
+      : "";
+    const frenteDescricao = textoOuVazio(frente?.nome, 160);
+    const medicaoNumero = Number(medicao?.numero) || 0;
+
+    const instrucoes = [
+      "Você ajuda uma construtora (La Forte Engenharia) a preparar o memorial de cálculo e a planilha de medição de um contrato de obras civis para a CASAN.",
+      contratoDescricao ? `Contrato: ${contratoDescricao}.` : "",
+      frenteDescricao ? `Frente (local/obra dentro do contrato): ${frenteDescricao}.` : "",
+      medicaoNumero ? `Medição nº ${medicaoNumero}.` : "",
+      "Você recebe duas listas:",
+      "1) CUSTOS: os lançamentos de custo (compras de materiais, mão de obra, serviços de terceiros etc.) registrados nesta frente durante esta medição — descrição, categoria, quantidade, unidade e valor unitário.",
+      "2) ITENS DO ORÇAMENTO: a planilha de preços deste contrato (código, seção, descrição, unidade, quantidade contratada e quantidade já acumulada em medições anteriores, incluindo o que já estiver preenchido nesta medição).",
+      "A partir SOMENTE dos custos recebidos, produza DUAS sugestões (um RASCUNHO — alguém vai revisar e editar antes de salvar, então é aceitável não ter certeza absoluta):",
+      "",
+      "A) \"blocos\": um memorial de cálculo — igual ao memorial da planilha oficial da CASAN — que organize os custos relevantes como prova do que foi executado nesta frente/medição. Cada bloco é um local/serviço (ex.: o nome de uma categoria de custo ou do serviço executado), com colunas de medida (ex.: \"Quantidade\", \"Valor unitário\", \"Valor total\", ou o que fizer mais sentido para aquele grupo de custos) e uma linha por lançamento de custo relevante (rótulo = descrição resumida do custo). Não invente números: use os valores recebidos. Agrupe custos parecidos no mesmo bloco; não crie um bloco para cada lançamento isolado se puderem ser agrupados.",
+      "B) \"itens\": para os itens do orçamento (lista 2) que os custos recebidos parecem comprovar execução, uma quantidade sugerida a ADICIONAR nesta medição (não é o acumulado total — é só a parte referente a este período, some ao que já está acumulado). Só sugira um item quando houver uma ligação razoavelmente clara entre os custos e aquele serviço (ex.: custos de \"tubo PVC\", \"conexões\", \"mão de obra hidráulica\" sugerem o item de rede de água); nunca sugira o mesmo serviço duas vezes; no máximo " + LIMITE_ITENS_RESPOSTA + " itens; inclua uma justificativa curta citando os custos usados no raciocínio.",
+      "",
+      "Regras importantes:",
+      "- Isto é só um rascunho para revisão humana — é aceitável sugerir poucos itens ou nenhum item quando os custos não derem uma base clara, e é melhor deixar de fora do que inventar.",
+      "- Nunca sugira uma quantidade negativa.",
+      "- Nunca repita o mesmo contrato_item_id duas vezes na lista de itens.",
+      "- Use os ids exatamente como recebidos na lista de itens do orçamento (contrato_item_id = id recebido).",
+      `Retorne JSON estrito, sem comentários, no formato exato: {"blocos":[{"titulo":"","colunas":["",...],"linhas":[{"rotulo":"","valores":[0,...]}]}],"itens":[{"contrato_item_id":"","quantidade_periodo_sugerida":0,"justificativa":""}]}. No máximo ${LIMITE_BLOCOS_RESPOSTA} blocos, ${LIMITE_LINHAS_POR_BLOCO} linhas por bloco e ${LIMITE_COLUNAS_POR_BLOCO} colunas por bloco.`,
+    ].filter(Boolean).join("\n");
+
+    const corpoCustos = custosValidos
+      .map((custo, indice) =>
+        `${indice + 1}. ${custo.descricao}` +
+        (custo.categoria ? ` | categoria: ${custo.categoria}` : "") +
+        (custo.quantidade ? ` | quantidade: ${custo.quantidade}${custo.unidade ? " " + custo.unidade : ""}` : "") +
+        (custo.valor_unitario ? ` | valor unitário: ${custo.valor_unitario}` : "") +
+        (custo.valor != null ? ` | valor total: ${custo.valor}` : "") +
+        (custo.data ? ` | data: ${custo.data}` : "")
+      )
+      .join("\n");
+
+    const corpoItens = itensValidos
+      .map((item) =>
+        `id ${item.id} | código ${item.codigo || "-"} | seção ${item.secao || "-"} | ${item.descricao} | unidade ${item.unidade || "un"} | contratada ${item.quantidade_contratada} | já acumulado ${item.quantidade_atual}`
+      )
+      .join("\n");
+
+    const corpoRequisicaoGemini = JSON.stringify({
+      contents: [{ parts: [{ text: `${instrucoes}\n\nCUSTOS:\n${corpoCustos}\n\nITENS DO ORÇAMENTO:\n${corpoItens}` }] }],
+      generationConfig: { response_mime_type: "application/json", maxOutputTokens: 4000 },
+    });
+
+    let respostaOk: Response | null = null;
+    let ultimoModeloTentado = "";
+    let ultimoErroStatus = 0;
+    let ultimoErroDetalhe = "";
+
+    for (const modelo of MODELOS_GEMINI_EM_ORDEM) {
+      ultimoModeloTentado = modelo;
+      const respostaModelo = await chamarGeminiComRetentativa(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${apiKey}`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: corpoRequisicaoGemini },
+      );
+      if (respostaModelo.ok) {
+        respostaOk = respostaModelo;
+        break;
+      }
+      let corpoErro: Record<string, unknown> = {};
+      try {
+        corpoErro = await respostaModelo.json();
+      } catch {
+        // Resposta sem corpo JSON (ex.: página de erro de gateway) — segue com a mensagem padrão abaixo.
+      }
+      ultimoErroStatus = respostaModelo.status;
+      ultimoErroDetalhe = ocultarChave(
+        String((corpoErro?.error as Record<string, unknown>)?.message || "Falha na chamada da API."),
+        apiKey,
+      );
+      console.error(`Gemini (modelo "${modelo}") falhou ao sugerir o memorial:`, respostaModelo.status, ultimoErroDetalhe);
+    }
+
+    if (!respostaOk) {
+      if (ultimoErroStatus === 503 || ultimoErroStatus === 429) {
+        return Response.json(
+          { error: "O serviço de IA (Gemini, nível gratuito) está temporariamente sobrecarregado ou com limite atingido. Aguarde um instante e tente novamente." },
+          { status: 503, headers: corsHeaders },
+        );
+      }
+      return Response.json(
+        { error: `Não foi possível gerar a sugestão com nenhum modelo de IA disponível (último modelo tentado: "${ultimoModeloTentado}", erro ${ultimoErroStatus}: ${ultimoErroDetalhe}).` },
+        { status: 502, headers: corsHeaders },
+      );
+    }
+
+    const resultado = await respostaOk.json();
+    const texto = resultado?.candidates?.[0]?.content?.parts?.[0]?.text;
+    let parseado: Record<string, unknown> = {};
+    try {
+      parseado = JSON.parse(texto || "{}");
+    } catch (erroParse) {
+      console.error("Falha ao interpretar JSON da sugestão do memorial:", erroParse, texto);
+      return Response.json({ error: "Não foi possível interpretar a sugestão gerada. Tente novamente." }, { status: 502, headers: corsHeaders });
+    }
+
+    const blocosBrutos = Array.isArray(parseado?.blocos) ? parseado.blocos : [];
+    const blocos = blocosBrutos
+      .slice(0, LIMITE_BLOCOS_RESPOSTA)
+      .map((bloco: { titulo?: string; colunas?: string[]; linhas?: { rotulo?: string; valores?: number[] }[] }) => {
+        const titulo = textoOuVazio(bloco?.titulo, 160);
+        const colunas = Array.isArray(bloco?.colunas)
+          ? bloco.colunas.map((coluna) => textoOuVazio(coluna, 40)).filter(Boolean).slice(0, LIMITE_COLUNAS_POR_BLOCO)
+          : [];
+        const linhas = Array.isArray(bloco?.linhas)
+          ? bloco.linhas
+              .map((linha) => ({
+                rotulo: textoOuVazio(linha?.rotulo, 200),
+                valores: colunas.map((_, indiceColuna) => {
+                  const valor = Array.isArray(linha?.valores) ? linha.valores[indiceColuna] : undefined;
+                  return Number.isFinite(Number(valor)) ? Number(valor) : null;
+                }),
+              }))
+              .filter((linha) => linha.rotulo)
+              .slice(0, LIMITE_LINHAS_POR_BLOCO)
+          : [];
+        return { titulo, colunas, linhas };
+      })
+      .filter((bloco) => bloco.titulo && bloco.linhas.length > 0);
+
+    const idsPermitidos = new Set(itensValidos.map((item) => item.id));
+    const idsUsados = new Set<string>();
+    const itensBrutos = Array.isArray(parseado?.itens) ? parseado.itens : [];
+    const itensSugeridos = itensBrutos
+      .map((item: { contrato_item_id?: string; quantidade_periodo_sugerida?: number; justificativa?: string }) => {
+        const id = String(item?.contrato_item_id ?? "");
+        if (!idsPermitidos.has(id) || idsUsados.has(id)) return null;
+        const quantidade = Number(item?.quantidade_periodo_sugerida);
+        if (!Number.isFinite(quantidade) || quantidade < 0) return null;
+        idsUsados.add(id);
+        return {
+          contrato_item_id: id,
+          quantidade_periodo_sugerida: quantidade,
+          justificativa: textoOuVazio(item?.justificativa, 300),
+        };
+      })
+      .filter(Boolean)
+      .slice(0, LIMITE_ITENS_RESPOSTA);
+
+    return Response.json({ blocos, itens: itensSugeridos }, { headers: corsHeaders });
+  } catch (error) {
+    console.error("Memorial suggestion function error:", error);
+    return Response.json({ error: "Não foi possível gerar a sugestão do memorial de cálculo." }, { status: 500, headers: corsHeaders });
+  }
+});

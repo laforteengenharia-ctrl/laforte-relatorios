@@ -23,6 +23,7 @@ export default function PlanilhaMedicaoTab({
   abrirRelatorios,
   medicaoSelecionadaId,
   itens,
+  contratoSelecionado,
   medicaoAnterior,
   termoBusca,
   setTermoBusca,
@@ -94,6 +95,13 @@ export default function PlanilhaMedicaoTab({
                 key={medicaoSelecionadaId}
                 medicaoId={Number(medicaoSelecionadaId)}
                 medicaoLabel={medicaoSelecionada ? rotuloMedicao(medicaoSelecionada) : "esta medição"}
+                medicaoNumero={medicaoSelecionada?.numero}
+                contratoNumero={contratoSelecionado?.numero}
+                contratoNome={contratoSelecionado?.nome}
+                itensContrato={itens}
+                edicaoAtual={edicaoAtual}
+                alterarQuantidade={alterarQuantidade}
+                irParaPlanilha={() => setSubAbaMedicao("planilha")}
               />
             ) : itens.length === 0 ? (
               <div className="medicao-contrato-vazio">
