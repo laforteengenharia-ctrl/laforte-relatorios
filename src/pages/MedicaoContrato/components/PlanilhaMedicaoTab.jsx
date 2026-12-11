@@ -141,14 +141,14 @@ export default function PlanilhaMedicaoTab({
                   <div className="medicao-contrato-vazio">Carregando valores já registrados...</div>
                 ) : (
                   <>
-                    <div className="medicao-contrato-tabela-wrap">
+                    <div className="medicao-contrato-tabela-wrap medicao-contrato-tabela-wrap-medicao">
                       <table className="medicao-contrato-tabela medicao-contrato-tabela-medicao">
                         <thead>
                           <tr>
                             <th scope="col">Código</th>
                             <th scope="col">Item</th>
-                            <th scope="col">Qtd. contratada</th>
                             <th scope="col">Qtd. acumulada até esta medição</th>
+                            <th scope="col">Qtd. contratada</th>
                             <th scope="col">% executado</th>
                             <th scope="col">Valor acumulado</th>
                             <th scope="col">Medição anterior</th>
@@ -165,7 +165,7 @@ export default function PlanilhaMedicaoTab({
                               </tr>
                             ))}
                             {grupo.calculos.map((calc) => (
-                              <tr key={calc.item.id}>
+                              <tr key={calc.item.id} className="medicao-contrato-linha-item">
                                 <td data-label="Código" className="medicao-contrato-codigo-celula">
                                   {calc.item.codigo || "—"}
                                 </td>
@@ -173,10 +173,7 @@ export default function PlanilhaMedicaoTab({
                                   {calc.item.descricao}
                                   <span className="medicao-contrato-unidade"> ({calc.item.unidade || "un"})</span>
                                 </td>
-                                <td data-label="Qtd. contratada" className="medicao-contrato-valor">
-                                  {formatarNumero(calc.item.quantidade_contratada, 4)}
-                                </td>
-                                <td data-label="Qtd. acumulada até esta medição">
+                                <td data-label="Qtd. acumulada até esta medição" className="medicao-contrato-celula-editavel">
                                   <input
                                     type="number"
                                     min="0"
@@ -186,6 +183,9 @@ export default function PlanilhaMedicaoTab({
                                     onChange={(e) => alterarQuantidade(calc.item.id, e.target.value)}
                                     title={calc.excedeContratado ? "Quantidade acima da contratada" : undefined}
                                   />
+                                </td>
+                                <td data-label="Qtd. contratada" className="medicao-contrato-valor">
+                                  {formatarNumero(calc.item.quantidade_contratada, 4)}
                                 </td>
                                 <td data-label="% executado" className="medicao-contrato-valor">
                                   {formatarPercentual(calc.percentualAtual)}
