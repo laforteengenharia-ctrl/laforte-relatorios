@@ -2795,6 +2795,27 @@ function lerLancamentosCustos(planilha) {
   return itens.sort(function(a, b) { return String(a.data).localeCompare(String(b.data)) || String(a.id).localeCompare(String(b.id)); });
 }
 
+// Erro visto pela usuária em 14/12/2026: "A planilha foi gravada, mas não
+// foi possível atualizar o Excel (HTTP 400)" ao sincronizar custos. Causa:
+// a planilha temporária de exportação acabou de ser criada (poucas linhas
+// acima) e a API do Drive, às vezes, ainda não terminou de propagá-la
+// internamente — pedir pra exportar/substituir ela nesse instante pode
+// devolver um erro transitório (400/404/500) que passa ao tentar de novo
+// alguns instantes depois. Mesmo padrão de retentativa com pausa curta e
+// crescente já usado em abrirPlanilhaComRetentativa acima.
+function buscarComRetentativa(url, opcoes, tentativas) {
+  tentativas = tentativas || 3;
+  let ultimaResposta = null;
+  for (let tentativa = 1; tentativa <= tentativas; tentativa += 1) {
+    const resposta = UrlFetchApp.fetch(url, opcoes);
+    const codigo = resposta.getResponseCode();
+    if (codigo >= 200 && codigo < 300) return resposta;
+    ultimaResposta = resposta;
+    if (tentativa < tentativas) Utilities.sleep(600 * tentativa);
+  }
+  return ultimaResposta;
+}
+
 function atualizarCopiaExcel(planilha, pastaCustos, nomeXlsx, arquivoExistente) {
   recalcularParticipacoes(planilha);
   SpreadsheetApp.flush();
@@ -2802,7 +2823,7 @@ function atualizarCopiaExcel(planilha, pastaCustos, nomeXlsx, arquivoExistente) 
   const planilhaExportacao = criarPlanilhaExcelFormatada(planilha);
   try {
     const url = "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(planilhaExportacao.getId()) + "/export?mimeType=" + encodeURIComponent(mime);
-    const exportacao = UrlFetchApp.fetch(url, { method: "get", headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    const exportacao = buscarComRetentativa(url, { method: "get", headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
     if (exportacao.getResponseCode() < 200 || exportacao.getResponseCode() >= 300) throw new Error("A planilha foi gravada, mas não foi possível atualizar o Excel (HTTP " + exportacao.getResponseCode() + ").");
     const blob = exportacao.getBlob().setName(nomeXlsx).setContentType(mime);
     if (!arquivoExistente) {
@@ -2818,7 +2839,7 @@ function atualizarCopiaExcel(planilha, pastaCustos, nomeXlsx, arquivoExistente) 
       if (!localizarArquivoPeloNome(pastaDados, nomeBackup)) arquivoExistente.makeCopy(nomeBackup, pastaDados);
     }
     const urlAtualizacao = "https://www.googleapis.com/upload/drive/v3/files/" + encodeURIComponent(arquivoExistente.getId()) + "?uploadType=media";
-    const atualizacao = UrlFetchApp.fetch(urlAtualizacao, { method: "patch", contentType: mime, headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, payload: blob.getBytes(), muteHttpExceptions: true });
+    const atualizacao = buscarComRetentativa(urlAtualizacao, { method: "patch", contentType: mime, headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, payload: blob.getBytes(), muteHttpExceptions: true });
     if (atualizacao.getResponseCode() < 200 || atualizacao.getResponseCode() >= 300) throw new Error("Não foi possível substituir a cópia Excel existente (HTTP " + atualizacao.getResponseCode() + ").");
     propriedades.setProperty(chaveGerado, "true");
     return DriveApp.getFileById(arquivoExistente.getId()).setName(nomeXlsx);
