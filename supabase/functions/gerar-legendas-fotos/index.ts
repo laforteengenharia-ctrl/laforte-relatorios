@@ -38,15 +38,46 @@ const MODELOS_GEMINI_EM_ORDEM = [
   "gemini-3.1-flash-lite",
 ];
 
-async function chamarGeminiComRetentativa(url: string, opcoes: RequestInit, tentativas = 3): Promise<Response> {
+// Erro visto pela usuária em 14/12/2026 ao gerar legendas em lote: "Edge
+// Function returned a non-2xx status code". Os logs do Supabase mostraram
+// response.headers.sb_error_code = "WORKER_RESOURCE_LIMIT" com
+// execution_time_ms ≈ 149880 — ou seja, a função não chegou a lançar
+// nenhum erro tratado, ela foi MORTA pela plataforma por estourar o limite
+// de tempo de execução (~150s). Causa: cada chamada ao Gemini usava
+// fetch() sem timeout nenhum, então se uma resposta demorasse ou a conexão
+// ficasse pendurada, a função ficava presa ali — e, no pior caso, isso se
+// repetia por até 4 modelos x 3 tentativas = 12 chamadas em sequência.
+// Corrigido com (1) um timeout por chamada via AbortController, tratando
+// timeout igual a 503/429 (tenta de novo / troca de modelo), e (2) um
+// orçamento de tempo total para a função inteira, que interrompe as
+// tentativas restantes e devolve uma mensagem clara em vez de deixar a
+// plataforma matar a função sem explicação nenhuma pro usuário.
+const TIMEOUT_POR_CHAMADA_MS = 20_000;
+const ORCAMENTO_TOTAL_MS = 100_000;
+
+async function chamarGeminiComRetentativa(
+  url: string,
+  opcoes: RequestInit,
+  tempoRestanteMs: () => number,
+  tentativas = 2,
+): Promise<Response | null> {
   let ultimaResposta: Response | null = null;
   for (let tentativa = 1; tentativa <= tentativas; tentativa++) {
-    const resposta = await fetch(url, opcoes);
-    if (resposta.status !== 503 && resposta.status !== 429) return resposta;
-    ultimaResposta = resposta;
-    if (tentativa < tentativas) await aguardar(1500 * tentativa);
+    if (tempoRestanteMs() < TIMEOUT_POR_CHAMADA_MS) break;
+    const controlador = new AbortController();
+    const temporizador = setTimeout(() => controlador.abort(), TIMEOUT_POR_CHAMADA_MS);
+    try {
+      const resposta = await fetch(url, { ...opcoes, signal: controlador.signal });
+      if (resposta.status !== 503 && resposta.status !== 429) return resposta;
+      ultimaResposta = resposta;
+    } catch (erroFetch) {
+      console.error(`Gemini: tentativa ${tentativa} falhou (timeout ou erro de rede):`, erroFetch instanceof Error ? erroFetch.message : erroFetch);
+    } finally {
+      clearTimeout(temporizador);
+    }
+    if (tentativa < tentativas && tempoRestanteMs() > TIMEOUT_POR_CHAMADA_MS) await aguardar(800 * tentativa);
   }
-  return ultimaResposta as Response;
+  return ultimaResposta;
 }
 
 function ocultarChave(texto: string, apiKey: string): string {
@@ -108,17 +139,32 @@ Retorne JSON no formato {"legendas":[{"id":"id recebido","legenda":"texto"}]}, c
       generationConfig: { response_mime_type: "application/json", maxOutputTokens: 1200 },
     });
 
+    const inicioExecucao = Date.now();
+    const tempoRestanteMs = () => ORCAMENTO_TOTAL_MS - (Date.now() - inicioExecucao);
+
     let respostaOk: Response | null = null;
     let ultimoModeloTentado = "";
     let ultimoErroStatus = 0;
     let ultimoErroDetalhe = "";
+    let estourouOrcamento = false;
 
     for (const modelo of MODELOS_GEMINI_EM_ORDEM) {
+      if (tempoRestanteMs() < TIMEOUT_POR_CHAMADA_MS) {
+        estourouOrcamento = true;
+        break;
+      }
       ultimoModeloTentado = modelo;
       const respostaModelo = await chamarGeminiComRetentativa(
         `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${apiKey}`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: corpoRequisicaoGemini },
+        tempoRestanteMs,
       );
+      if (!respostaModelo) {
+        // Nenhuma resposta em nenhuma tentativa (timeout ou erro de rede o tempo todo) — tenta o próximo modelo.
+        ultimoErroStatus = 0;
+        ultimoErroDetalhe = "Tempo esgotado ao esperar o Gemini responder.";
+        continue;
+      }
       if (respostaModelo.ok) {
         respostaOk = respostaModelo;
         break;
@@ -138,6 +184,12 @@ Retorne JSON no formato {"legendas":[{"id":"id recebido","legenda":"texto"}]}, c
     }
 
     if (!respostaOk) {
+      if (estourouOrcamento || ultimoErroStatus === 0) {
+        return Response.json(
+          { error: "O serviço de IA (Gemini, nível gratuito) demorou demais para responder. Tente novamente com menos fotos de uma vez." },
+          { status: 504, headers: corsHeaders },
+        );
+      }
       if (ultimoErroStatus === 503 || ultimoErroStatus === 429) {
         return Response.json(
           { error: "O serviço de IA (Gemini, nível gratuito) está temporariamente sobrecarregado ou com limite atingido. Aguarde um instante e tente novamente." },
