@@ -249,7 +249,16 @@ Deno.serve(async (request: Request) => {
 
     const corpoRequisicaoGemini = JSON.stringify({
       contents: [{ parts: [{ text: `${instrucoes}\n\nCUSTOS:\n${corpoCustos}\n\nITENS DO ORÇAMENTO:\n${corpoItens}${corpoFotos}` }] }],
-      generationConfig: { response_mime_type: "application/json", maxOutputTokens: 4000 },
+      // Erro visto pela usuária em 14/12/2026 ("Edge Function returned a
+      // non-2xx status code"): com contratos maiores (mais itens/custos),
+      // a resposta do Gemini — vários blocos (até 15, até 6 colunas, até
+      // 80 linhas cada) + até 40 itens com justificativa de até 300
+      // caracteres cada — passou a ultrapassar os 4000 tokens de saída, o
+      // JSON vinha cortado no meio e o JSON.parse quebrava (ver log:
+      // "Unterminated string in JSON"/"Unexpected end of JSON input").
+      // 8192 é o mesmo limite já usado em processar-nota-fiscal/index.ts
+      // pra evitar o mesmo problema.
+      generationConfig: { response_mime_type: "application/json", maxOutputTokens: 8192 },
     });
 
     let respostaOk: Response | null = null;
@@ -296,12 +305,21 @@ Deno.serve(async (request: Request) => {
 
     const resultado = await respostaOk.json();
     const texto = resultado?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const motivoTermino = resultado?.candidates?.[0]?.finishReason;
     let parseado: Record<string, unknown> = {};
     try {
       parseado = JSON.parse(texto || "{}");
     } catch (erroParse) {
-      console.error("Falha ao interpretar JSON da sugestão do memorial:", erroParse, texto);
-      return Response.json({ error: "Não foi possível interpretar a sugestão gerada. Tente novamente." }, { status: 502, headers: corsHeaders });
+      console.error("Falha ao interpretar JSON da sugestão do memorial:", erroParse, "finishReason:", motivoTermino, texto);
+      // MAX_TOKENS = a resposta foi cortada no meio por estourar o limite de
+      // saída (ver comentário no maxOutputTokens acima) — mensagem diferente
+      // pra facilitar diagnosticar se acontecer de novo com um contrato
+      // ainda maior, em vez de cair sempre na mesma mensagem genérica.
+      const motivo =
+        motivoTermino === "MAX_TOKENS"
+          ? "A sugestão ficou grande demais (contrato com muitos itens/custos) e foi cortada antes de terminar."
+          : "Não foi possível interpretar a sugestão gerada.";
+      return Response.json({ error: `${motivo} Tente novamente.` }, { status: 502, headers: corsHeaders });
     }
 
     // idsPermitidos/itensPorId servem tanto pra validar "blocos" quanto
