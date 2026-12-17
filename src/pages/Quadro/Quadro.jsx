@@ -540,7 +540,6 @@ export default function Quadro() {
     <div className="quadro-pagina">
       <header className="quadro-cabecalho">
         <h1>Quadro</h1>
-        <p>Organize as tarefas da equipe em colunas, como num Trello.</p>
       </header>
 
       {erro && <p className="quadro-erro" role="alert">{erro}</p>}
