@@ -1,0 +1,133 @@
+.quadro-pagina { width: 100%; max-width: 100%; margin: 0 auto; padding: 24px 30px 48px; color: #000; font-family: "Segoe UI", Arial, sans-serif; }
+.quadro-carregando { padding: 30px; color: #52514e; font-size: 14px; }
+
+.quadro-cabecalho { margin-bottom: 18px; }
+.quadro-cabecalho h1 { margin: 0; color: #000; font-size: clamp(26px, 3.4vw, 34px); font-weight: 650; line-height: 1.25; }
+.quadro-cabecalho p { margin: 6px 0 0; color: #52514e; font-size: 14px; line-height: 1.5; }
+
+.quadro-erro { padding: 14px 16px; margin-bottom: 16px; color: #9f2424; background: #fdf1f1; border: 1px solid #f0cccc; border-radius: 8px; font-size: 14px; }
+
+/* =====================================================
+   COLUNAS
+===================================================== */
+
+.quadro-colunas { display: flex; align-items: flex-start; gap: 16px; overflow-x: auto; padding-bottom: 12px; }
+
+.quadro-coluna { flex: 0 0 290px; width: 290px; display: flex; flex-direction: column; max-height: calc(100vh - 210px); background: #f1f4f7; border: 1px solid #e0e6ec; border-radius: 12px; }
+
+.quadro-coluna-cabecalho { display: flex; align-items: center; gap: 8px; padding: 12px 10px 12px 14px; cursor: grab; }
+.quadro-coluna-cabecalho h2 { flex: 1; margin: 0; color: #000; font-size: 15px; font-weight: 650; cursor: text; }
+.quadro-coluna-nome-input { flex: 1; min-width: 0; padding: 4px 8px; color: #000; background: #fff; border: 1px solid #176b76; border-radius: 6px; font: inherit; font-size: 15px; font-weight: 650; }
+.quadro-coluna-contagem { padding: 1px 8px; color: #52514e; background: #e5e9ed; border-radius: 999px; font-size: 12px; font-weight: 650; }
+
+.quadro-coluna-menu-container { position: relative; }
+.quadro-coluna-menu-botao { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; color: #52514e; background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.quadro-coluna-menu-botao:hover { background: #e5e9ed; }
+.quadro-coluna-menu { position: absolute; top: 32px; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 160px; padding: 6px; color: #000; background: #fff; border: 1px solid #d8e0e8; border-radius: 10px; box-shadow: 0 8px 24px rgba(22, 36, 52, .14); }
+.quadro-coluna-menu button { padding: 9px 10px; color: #000; background: none; border: 0; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13.5px; text-align: left; }
+.quadro-coluna-menu button:hover { background: #f1f4f7; }
+.quadro-coluna-menu-excluir { display: flex; align-items: center; gap: 8px; color: #9f2424 !important; }
+
+.quadro-coluna-cards { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 40px; padding: 2px 10px 10px; overflow-y: auto; }
+.quadro-coluna-cards-sobre { background: rgba(23, 107, 118, .06); border-radius: 8px; }
+
+/* =====================================================
+   CARDS
+===================================================== */
+
+.quadro-card { padding: 12px 14px; color: #000; background: #fff; border: 1px solid #d8e0e8; border-radius: 9px; box-shadow: 0 2px 8px rgba(22, 36, 52, .03); cursor: pointer; }
+.quadro-card:hover { border-color: #9eacb9; }
+.quadro-card-arrastando { box-shadow: 0 8px 20px rgba(22, 36, 52, .18); }
+.quadro-card-titulo { margin: 0; color: #000; font-size: 14px; font-weight: 600; line-height: 1.4; white-space: pre-wrap; }
+
+.quadro-card-rodape { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.quadro-card-prazo { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; color: #52514e; background: #f1f4f7; border-radius: 999px; font-size: 11.5px; font-weight: 650; }
+.quadro-card-prazo-atrasado { color: #9f2424; background: #fdf1f1; }
+.quadro-card-responsavel { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; color: #fff; background: #176b76; border-radius: 50%; font-size: 10.5px; font-weight: 700; }
+
+.quadro-adicionar-card { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; margin-top: 2px; color: #52514e; background: transparent; border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; }
+.quadro-adicionar-card:hover { background: #e5e9ed; color: #000; }
+
+.quadro-novo-card-form { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 4px; }
+.quadro-novo-card-form textarea { padding: 9px 10px; color: #000; background: #fff; border: 1px solid #176b76; border-radius: 8px; font: inherit; font-size: 13.5px; resize: vertical; }
+.quadro-novo-card-acoes { display: flex; align-items: center; gap: 8px; }
+.quadro-novo-card-confirmar { min-height: 34px; padding: 7px 16px; color: #fff; background: #176b76; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; }
+.quadro-novo-card-confirmar:hover { background: #125862; }
+.quadro-novo-card-cancelar { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; color: #52514e; background: transparent; border: 0; border-radius: 7px; cursor: pointer; }
+.quadro-novo-card-cancelar:hover { background: #e5e9ed; }
+
+/* =====================================================
+   NOVA COLUNA
+===================================================== */
+
+.quadro-nova-coluna { flex: 0 0 290px; width: 290px; }
+.quadro-adicionar-coluna { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 14px; color: #52514e; background: #f1f4f7; border: 1px dashed #cbd5df; border-radius: 12px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 650; }
+.quadro-adicionar-coluna:hover { background: #e5e9ed; color: #000; }
+.quadro-nova-coluna-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: #f1f4f7; border: 1px solid #e0e6ec; border-radius: 12px; }
+.quadro-nova-coluna-form input { padding: 9px 10px; color: #000; background: #fff; border: 1px solid #176b76; border-radius: 8px; font: inherit; font-size: 14px; }
+.quadro-nova-coluna-acoes { display: flex; align-items: center; gap: 8px; }
+
+/* =====================================================
+   MODAL DO CARD
+===================================================== */
+
+.quadro-modal-fundo { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; background: rgba(22, 36, 52, .45); overflow-y: auto; }
+.quadro-modal { width: 100%; max-width: 560px; color: #000; background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(22, 36, 52, .25); }
+
+.quadro-modal-cabecalho { display: flex; align-items: center; gap: 10px; padding: 18px 18px 0; }
+.quadro-modal-titulo { flex: 1; min-width: 0; padding: 8px 10px; color: #000; background: transparent; border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: 18px; font-weight: 650; }
+.quadro-modal-titulo:hover, .quadro-modal-titulo:focus { background: #f1f4f7; border-color: #d8e0e8; outline: none; }
+.quadro-modal-fechar { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; color: #52514e; background: transparent; border: 0; border-radius: 8px; cursor: pointer; font-size: 16px; }
+.quadro-modal-fechar:hover { background: #f1f4f7; color: #000; }
+
+.quadro-modal-corpo { display: flex; flex-direction: column; gap: 20px; padding: 10px 18px 20px; }
+.quadro-modal-campo { display: flex; flex-direction: column; gap: 8px; }
+.quadro-modal-campo label { color: #52514e; font-size: 12.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .02em; }
+.quadro-modal-campo h3 { margin: 0; color: #000; font-size: 14px; font-weight: 650; }
+.quadro-modal-campo textarea,
+.quadro-modal-campo select,
+.quadro-modal-campo input[type="date"] { padding: 9px 12px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; font: inherit; font-size: 14px; resize: vertical; }
+.quadro-modal-campo textarea:focus,
+.quadro-modal-campo select:focus,
+.quadro-modal-campo input:focus { outline: none; border-color: #176b76; }
+
+.quadro-modal-linha { display: flex; flex-wrap: wrap; gap: 16px; }
+.quadro-modal-linha .quadro-modal-campo { flex: 1 1 200px; }
+
+.quadro-modal-secao-titulo { display: flex; align-items: center; gap: 10px; }
+.quadro-checklist-progresso { padding: 1px 8px; color: #52514e; background: #f1f4f7; border-radius: 999px; font-size: 12px; font-weight: 650; }
+.quadro-modal-carregando { margin: 0; color: #52514e; font-size: 13px; }
+
+.quadro-checklist-lista { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.quadro-checklist-lista li { display: flex; align-items: center; gap: 10px; padding: 7px 4px; }
+.quadro-checklist-lista li span { flex: 1; font-size: 14px; }
+.quadro-checklist-concluido span { color: #8b9299; text-decoration: line-through; }
+.quadro-checklist-marcar { display: flex; align-items: center; justify-content: center; padding: 0; color: #176b76; background: none; border: 0; cursor: pointer; font-size: 16px; }
+.quadro-checklist-excluir { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; color: #9eacb9; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.quadro-checklist-excluir:hover { background: #fdf1f1; color: #9f2424; }
+.quadro-checklist-form { display: flex; gap: 8px; margin-top: 4px; }
+.quadro-checklist-form input { flex: 1; padding: 8px 10px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; font: inherit; font-size: 13.5px; }
+.quadro-checklist-form button { padding: 8px 14px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; }
+.quadro-checklist-form button:hover { background: #f0f3f5; }
+
+.quadro-anexos-lista { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; padding: 0; list-style: none; }
+.quadro-anexos-lista li { display: flex; align-items: center; gap: 8px; padding: 7px 4px; color: #52514e; font-size: 13.5px; }
+.quadro-anexo-nome { flex: 1; min-width: 0; padding: 0; overflow: hidden; color: #000; background: none; border: 0; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.quadro-anexo-nome:hover { text-decoration: underline; }
+.quadro-anexo-tamanho { flex: 0 0 auto; font-size: 12px; }
+.quadro-anexo-acao { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; color: #9eacb9; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.quadro-anexo-acao:hover { background: #f1f4f7; color: #000; }
+
+.quadro-adicionar-anexo { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; }
+.quadro-adicionar-anexo:hover:not(:disabled) { background: #f0f3f5; }
+.quadro-adicionar-anexo:disabled { opacity: .6; cursor: wait; }
+
+.quadro-modal-rodape { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid #eef1f4; }
+.quadro-modal-criado-por { display: inline-flex; align-items: center; gap: 6px; color: #8b9299; font-size: 12.5px; }
+.quadro-excluir-card { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; color: #9f2424; background: #fdf1f1; border: 1px solid #f0cccc; border-radius: 7px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; }
+.quadro-excluir-card:hover { background: #fbe2e2; }
+
+@media (max-width: 720px) {
+  .quadro-pagina { padding: 18px 14px 36px; }
+  .quadro-coluna, .quadro-nova-coluna { flex-basis: 260px; width: 260px; }
+}

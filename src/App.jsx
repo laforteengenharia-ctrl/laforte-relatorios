@@ -17,6 +17,7 @@ const MedicaoContrato = lazy(() => import("./pages/MedicaoContrato/MedicaoContra
 const GestaoCustos = lazy(() => import("./pages/GestaoCustos/GestaoCustos"));
 const Orcamentos = lazy(() => import("./pages/Orcamentos/Orcamentos"));
 const Usuarios = lazy(() => import("./pages/Usuarios/Usuarios"));
+const Quadro = lazy(() => import("./pages/Quadro/Quadro"));
 const Login = lazy(() => import("./pages/Login/Login"));
 const Backup = lazy(() => import("./pages/Backup/Backup"));
 const Configuracoes = lazy(() => import("./pages/Configuracoes/Configuracoes"));
@@ -552,6 +553,9 @@ function App() {
 
       case "orcamentos":
         return <Orcamentos />;
+
+      case "quadro":
+        return <Quadro />;
 
       case "fotos":
         return renderFotos();
