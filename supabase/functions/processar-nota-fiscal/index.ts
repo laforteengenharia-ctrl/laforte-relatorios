@@ -46,19 +46,62 @@ function aguardar(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Em 17/12/2026 o modelo "gemini-3.8-flash" ficou sobrecarregado (503) e
+// cada chamada dele demorou ~30s só para responder com o erro. Com 3
+// tentativas por modelo e espera crescente entre elas, a função ficou
+// presa tentando (e re-tentando) o PRIMEIRO modelo da lista por mais de 2
+// minutos -- tempo suficiente para a própria plataforma do Supabase matar
+// a Edge Function por timeout (status 546, sem corpo de resposta) antes
+// mesmo dela chegar a tentar o 2º/3º/4º modelo da lista. Do lado do app
+// isso aparece só como o genérico "Edge Function returned a non-2xx
+// status code", já que não há nenhuma resposta JSON para ler.
+//
+// Para evitar isso, cada chamada ao Gemini agora tem um limite de tempo
+// próprio (TIMEOUT_POR_CHAMADA_MS, via AbortController) e todo o conjunto
+// de tentativas/modelos respeita um orçamento de tempo global
+// (ORCAMENTO_TOTAL_MS) bem abaixo do limite de execução da Edge Function
+// -- assim que o orçamento acaba, a função para de tentar mais modelos e
+// devolve o melhor erro já coletado, em vez de arriscar ser derrubada pela
+// plataforma sem conseguir responder nada.
+const ORCAMENTO_TOTAL_MS = 45_000;
+const TIMEOUT_POR_CHAMADA_MS = 10_000;
+
+async function chamarGeminiComTimeout(url: string, opcoes: RequestInit): Promise<Response> {
+  const controlador = new AbortController();
+  const idTimeout = setTimeout(() => controlador.abort(), TIMEOUT_POR_CHAMADA_MS);
+  try {
+    return await fetch(url, { ...opcoes, signal: controlador.signal });
+  } finally {
+    clearTimeout(idTimeout);
+  }
+}
+
 // O nível gratuito do Gemini volta e meia responde 503 ("sobrecarregado,
 // tente novamente") ou 429 (limite momentâneo) — tentamos de novo sozinhos
-// algumas vezes antes de desistir deste modelo e passar para o próximo
-// da lista (ver MODELOS_GEMINI_EM_ORDEM).
-async function chamarGeminiComRetentativa(url: string, opcoes: RequestInit, tentativas = 3): Promise<Response> {
+// antes de desistir deste modelo e passar para o próximo da lista (ver
+// MODELOS_GEMINI_EM_ORDEM), mas só enquanto sobrar orçamento de tempo
+// (tempoRestanteMs) para não travar a função inteira num único modelo.
+async function chamarGeminiComRetentativa(
+  url: string,
+  opcoes: RequestInit,
+  tempoRestanteMs: () => number,
+  tentativas = 2,
+): Promise<Response | null> {
   let ultimaResposta: Response | null = null;
   for (let tentativa = 1; tentativa <= tentativas; tentativa++) {
-    const resposta = await fetch(url, opcoes);
-    if (resposta.status !== 503 && resposta.status !== 429) return resposta;
-    ultimaResposta = resposta;
-    if (tentativa < tentativas) await aguardar(1500 * tentativa);
+    if (tempoRestanteMs() < TIMEOUT_POR_CHAMADA_MS) break;
+    try {
+      const resposta = await chamarGeminiComTimeout(url, opcoes);
+      if (resposta.status !== 503 && resposta.status !== 429) return resposta;
+      ultimaResposta = resposta;
+    } catch {
+      // Tempo esgotado (abort) ou erro de rede nesta tentativa -- segue
+      // para a próxima tentativa/modelo, se ainda houver orçamento.
+      ultimaResposta = null;
+    }
+    if (tentativa < tentativas && tempoRestanteMs() > 800) await aguardar(800);
   }
-  return ultimaResposta as Response;
+  return ultimaResposta;
 }
 
 function ocultarChave(texto: string, apiKey: string): string {
@@ -145,16 +188,27 @@ Deno.serve(async (request: Request) => {
       },
     });
 
-    // Tenta cada modelo candidato em ordem até um responder OK. Guardamos o
-    // último erro (de texto e status) para, se todos falharem, devolver uma
-    // mensagem específica em vez do genérico "non-2xx status code".
+    // Tenta cada modelo candidato em ordem até um responder OK, respeitando
+    // o orçamento de tempo global (ver comentário acima de ORCAMENTO_TOTAL_MS).
+    // Guardamos o último erro (de texto e status) para, se todos falharem ou
+    // o tempo acabar, devolver uma mensagem específica em vez do genérico
+    // "non-2xx status code" que aparece quando a função é derrubada sem
+    // conseguir responder nada.
+    const inicio = Date.now();
+    const tempoRestanteMs = () => ORCAMENTO_TOTAL_MS - (Date.now() - inicio);
+
     let respostaOk: Response | null = null;
     let modeloUsado = "";
     let ultimoModeloTentado = "";
     let ultimoErroStatus = 0;
     let ultimoErroDetalhe = "";
+    let tempoEsgotado = false;
 
     for (const modelo of MODELOS_GEMINI_EM_ORDEM) {
+      if (tempoRestanteMs() < TIMEOUT_POR_CHAMADA_MS) {
+        tempoEsgotado = true;
+        break;
+      }
       ultimoModeloTentado = modelo;
       const respostaModelo = await chamarGeminiComRetentativa(
         `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${apiKey}`,
@@ -163,12 +217,20 @@ Deno.serve(async (request: Request) => {
           headers: { "Content-Type": "application/json" },
           body: corpoRequisicaoGemini,
         },
+        tempoRestanteMs,
       );
 
-      if (respostaModelo.ok) {
+      if (respostaModelo?.ok) {
         respostaOk = respostaModelo;
         modeloUsado = modelo;
         break;
+      }
+
+      if (!respostaModelo) {
+        ultimoErroStatus = 0;
+        ultimoErroDetalhe = "Tempo esgotado ou erro de rede ao chamar este modelo.";
+        console.error(`Gemini (modelo "${modelo}") falhou: sem resposta (timeout/erro de rede).`);
+        continue;
       }
 
       let corpoErro: Record<string, unknown> = {};
@@ -187,14 +249,17 @@ Deno.serve(async (request: Request) => {
     }
 
     if (!respostaOk) {
-      if (ultimoErroStatus === 503 || ultimoErroStatus === 429) {
+      if (ultimoErroStatus === 503 || ultimoErroStatus === 429 || (tempoEsgotado && !ultimoModeloTentado)) {
         return Response.json(
           { error: "O serviço de IA (Gemini, nível gratuito) está temporariamente sobrecarregado ou com limite atingido. Aguarde um instante e tente novamente." },
           { status: 503, headers: corsHeaders },
         );
       }
+      const notaTempoEsgotado = tempoEsgotado
+        ? " O tempo disponível para tentar os demais modelos se esgotou."
+        : "";
       return Response.json(
-        { error: `Não foi possível processar a nota fiscal com nenhum modelo de IA disponível (último modelo tentado: "${ultimoModeloTentado}", erro ${ultimoErroStatus}: ${ultimoErroDetalhe}).` },
+        { error: `Não foi possível processar a nota fiscal com nenhum modelo de IA disponível (último modelo tentado: "${ultimoModeloTentado}", erro ${ultimoErroStatus}: ${ultimoErroDetalhe}).${notaTempoEsgotado} Tente novamente em instantes.` },
         { status: 502, headers: corsHeaders },
       );
     }
