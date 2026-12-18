@@ -3,3 +3,6 @@ verify_jwt = true
 
 [functions.processar-nota-fiscal]
 verify_jwt = true
+
+[functions.quadro-publico]
+verify_jwt = false

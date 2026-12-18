@@ -13,6 +13,8 @@ import {
   FaUserCircle,
   FaArrowLeft,
   FaTrello,
+  FaShareAlt,
+  FaCopy,
 } from "react-icons/fa";
 
 import { supabase } from "../../services/supabase";
@@ -71,6 +73,9 @@ export default function Quadro() {
   const [quadroEditandoId, setQuadroEditandoId] = useState(null);
   const [nomeQuadroEditando, setNomeQuadroEditando] = useState("");
   const [menuQuadroAbertoId, setMenuQuadroAbertoId] = useState(null);
+
+  const [painelCompartilharAberto, setPainelCompartilharAberto] = useState(false);
+  const [linkCopiado, setLinkCopiado] = useState(false);
 
   // =====================================================
   // CONTEÚDO DO QUADRO SELECIONADO (colunas / cards / perfis)
@@ -202,16 +207,18 @@ export default function Quadro() {
     };
   }, [carregarQuadros, carregarQuadroAtual, quadroSelecionadoId]);
 
-  // Fecha o menu "..." do quadro ou da coluna ao clicar fora.
+  // Fecha o menu "..." do quadro, da coluna, ou o painel de compartilhamento
+  // ao clicar fora.
   useEffect(() => {
-    if (!menuQuadroAbertoId && !menuColunaAbertoId) return undefined;
+    if (!menuQuadroAbertoId && !menuColunaAbertoId && !painelCompartilharAberto) return undefined;
     function aoClicarFora() {
       setMenuQuadroAbertoId(null);
       setMenuColunaAbertoId(null);
+      setPainelCompartilharAberto(false);
     }
     document.addEventListener("click", aoClicarFora);
     return () => document.removeEventListener("click", aoClicarFora);
-  }, [menuQuadroAbertoId, menuColunaAbertoId]);
+  }, [menuQuadroAbertoId, menuColunaAbertoId, painelCompartilharAberto]);
 
   const cardsPorColuna = useMemo(() => {
     const mapa = new Map();
@@ -313,6 +320,51 @@ export default function Quadro() {
     }
 
     if (quadroSelecionadoId === quadro.id) voltarParaQuadros();
+  }
+
+  // =====================================================
+  // COMPARTILHAMENTO PÚBLICO (link para o fiscal do contrato)
+  // =====================================================
+
+  const linkPublicoAtual = quadroSelecionado
+    ? `${window.location.origin}${window.location.pathname}?pendencia=${quadroSelecionado.token_publico}`
+    : "";
+
+  async function alternarLinkPublico(ativo) {
+    if (!quadroSelecionado) return;
+    const quadroId = quadroSelecionado.id;
+    setQuadros((atuais) => atuais.map((q) => (q.id === quadroId ? { ...q, link_publico_ativo: ativo } : q)));
+    const { error } = await supabase.from("quadros").update({ link_publico_ativo: ativo }).eq("id", quadroId);
+    if (error) {
+      console.error("Falha ao atualizar o compartilhamento:", error);
+      setErro("Não foi possível atualizar o compartilhamento.");
+      carregarQuadros(false);
+    }
+  }
+
+  async function gerarNovoLinkPublico() {
+    if (!quadroSelecionado) return;
+    if (!window.confirm("Gerar um novo link vai invalidar o link anterior — quem já tiver o link antigo perde o acesso. Continuar?")) return;
+
+    const quadroId = quadroSelecionado.id;
+    const novoToken = crypto.randomUUID();
+    setQuadros((atuais) => atuais.map((q) => (q.id === quadroId ? { ...q, token_publico: novoToken } : q)));
+    const { error } = await supabase.from("quadros").update({ token_publico: novoToken }).eq("id", quadroId);
+    if (error) {
+      console.error("Falha ao gerar novo link:", error);
+      setErro("Não foi possível gerar um novo link.");
+      carregarQuadros(false);
+    }
+  }
+
+  async function copiarLinkPublico() {
+    try {
+      await navigator.clipboard.writeText(linkPublicoAtual);
+      setLinkCopiado(true);
+      setTimeout(() => setLinkCopiado(false), 2000);
+    } catch (erroCopia) {
+      console.error("Falha ao copiar o link:", erroCopia);
+    }
   }
 
   // =====================================================
@@ -783,6 +835,50 @@ export default function Quadro() {
           <FaArrowLeft /> Quadros
         </button>
         <h1>{quadroSelecionado?.nome || "Quadro"}</h1>
+
+        <div className="quadro-compartilhar-container">
+          <button
+            type="button"
+            className="quadro-voltar-quadros"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPainelCompartilharAberto((v) => !v);
+            }}
+          >
+            <FaShareAlt /> Compartilhar
+          </button>
+
+          {painelCompartilharAberto && quadroSelecionado && (
+            <div className="quadro-compartilhar-painel" onClick={(e) => e.stopPropagation()}>
+              <label className="quadro-compartilhar-toggle">
+                <input
+                  type="checkbox"
+                  checked={!!quadroSelecionado.link_publico_ativo}
+                  onChange={(e) => alternarLinkPublico(e.target.checked)}
+                />
+                Link de compartilhamento ativo
+              </label>
+
+              {quadroSelecionado.link_publico_ativo && (
+                <>
+                  <div className="quadro-compartilhar-link-linha">
+                    <input type="text" readOnly value={linkPublicoAtual} onClick={(e) => e.target.select()} />
+                    <button type="button" onClick={copiarLinkPublico}>
+                      <FaCopy /> {linkCopiado ? "Copiado!" : "Copiar"}
+                    </button>
+                  </div>
+                  <button type="button" className="quadro-compartilhar-gerar-novo" onClick={gerarNovoLinkPublico}>
+                    Gerar novo link
+                  </button>
+                  <p className="quadro-compartilhar-aviso">
+                    Quem tiver esse link vê este quadro e pode registrar pendências, sem precisar de login. Gerar um
+                    novo link invalida o anterior.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </header>
 
       {erro && <p className="quadro-erro" role="alert">{erro}</p>}

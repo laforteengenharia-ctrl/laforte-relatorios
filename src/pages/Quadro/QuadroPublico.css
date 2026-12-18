@@ -1,0 +1,25 @@
+.quadro-publico-fundo { min-height: 100vh; background: #f1f4f7; }
+
+.quadro-publico-erro-tela { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 100vh; padding: 30px; color: #52514e; text-align: center; font-family: "Segoe UI", Arial, sans-serif; }
+.quadro-publico-erro-tela svg { font-size: 40px; color: #176b76; }
+.quadro-publico-erro-tela p { max-width: 420px; margin: 0; font-size: 15px; line-height: 1.5; }
+
+.quadro-publico-cabecalho p { margin-top: 4px; }
+
+.quadro-publico-identificacao { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 360px; margin-bottom: 18px; padding: 12px 14px; background: #fff; border: 1px solid #d8e0e8; border-radius: 10px; }
+.quadro-publico-identificacao label { color: #52514e; font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+.quadro-publico-identificacao input { flex: 1; min-width: 140px; padding: 8px 10px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 7px; font: inherit; font-size: 14px; }
+
+.quadro-card-pendencia { border-left: 3px solid #176b76; }
+.quadro-publico-etiqueta-pendencia { padding: 1px 8px; color: #176b76; background: #e4f1f2; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
+
+.quadro-novo-card-form input[type="text"],
+.quadro-novo-card-form input[type="date"] { padding: 9px 10px; color: #000; background: #fff; border: 1px solid #176b76; border-radius: 8px; font: inherit; font-size: 13.5px; }
+
+.quadro-publico-modal-titulo { flex: 1; margin: 0; padding: 8px 10px; color: #000; font-size: 18px; font-weight: 650; }
+.quadro-publico-texto { margin: 0; color: #000; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+.quadro-publico-sem-anexos { padding: 6px 4px; color: #8b9299; font-size: 13px; }
+
+@media (max-width: 720px) {
+  .quadro-publico-identificacao { max-width: 100%; }
+}

@@ -12,8 +12,19 @@
 ===================================================== */
 
 .quadro-cabecalho-com-voltar { display: flex; align-items: center; gap: 14px; }
-.quadro-voltar-quadros { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 650; }
+.quadro-cabecalho-com-voltar h1 { flex: 1; }
+.quadro-voltar-quadros { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 650; white-space: nowrap; }
 .quadro-voltar-quadros:hover { background: #f8fafc; border-color: #9eacb9; }
+
+.quadro-compartilhar-container { position: relative; }
+.quadro-compartilhar-painel { position: absolute; top: 44px; right: 0; z-index: 10; display: flex; flex-direction: column; gap: 12px; width: 340px; padding: 16px; color: #000; background: #fff; border: 1px solid #d8e0e8; border-radius: 10px; box-shadow: 0 10px 28px rgba(22, 36, 52, .16); }
+.quadro-compartilhar-toggle { display: flex; align-items: center; gap: 10px; color: #000; font-size: 14px; font-weight: 650; cursor: pointer; }
+.quadro-compartilhar-link-linha { display: flex; gap: 8px; }
+.quadro-compartilhar-link-linha input { flex: 1; min-width: 0; padding: 8px 10px; color: #000; background: #f8fafc; border: 1px solid #cbd5df; border-radius: 7px; font: inherit; font-size: 12.5px; }
+.quadro-compartilhar-link-linha button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; color: #fff; background: #176b76; border: 0; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+.quadro-compartilhar-link-linha button:hover { background: #125862; }
+.quadro-compartilhar-gerar-novo { align-self: flex-start; padding: 0; color: #176b76; background: none; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 650; text-decoration: underline; }
+.quadro-compartilhar-aviso { margin: 0; color: #8b9299; font-size: 12px; line-height: 1.5; }
 
 .quadro-lista-quadros { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
 
