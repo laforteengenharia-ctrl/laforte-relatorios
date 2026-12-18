@@ -284,7 +284,6 @@ export default function QuadroPublico({ token }) {
       <div className="quadro-pagina">
         <header className="quadro-cabecalho quadro-publico-cabecalho">
           <h1>{nomeQuadro}</h1>
-          <p>Quadro compartilhado — você pode ver as tarefas e registrar pendências.</p>
         </header>
 
         <div className="quadro-publico-identificacao">
