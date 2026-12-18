@@ -8,6 +8,32 @@
 .quadro-erro { padding: 14px 16px; margin-bottom: 16px; color: #9f2424; background: #fdf1f1; border: 1px solid #f0cccc; border-radius: 8px; font-size: 14px; }
 
 /* =====================================================
+   LISTA DE QUADROS
+===================================================== */
+
+.quadro-cabecalho-com-voltar { display: flex; align-items: center; gap: 14px; }
+.quadro-voltar-quadros { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; color: #000; background: #fff; border: 1px solid #cbd5df; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 650; }
+.quadro-voltar-quadros:hover { background: #f8fafc; border-color: #9eacb9; }
+
+.quadro-lista-quadros { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+
+.quadro-tile { position: relative; display: flex; align-items: center; gap: 4px; min-height: 90px; padding: 6px; background: #176b76; border-radius: 12px; box-shadow: 0 4px 14px rgba(22, 36, 52, .08); }
+.quadro-tile-abrir { flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; height: 100%; min-height: 78px; padding: 14px; color: #fff; background: transparent; border: 0; border-radius: 8px; cursor: pointer; font: inherit; }
+.quadro-tile-abrir:hover { background: rgba(255, 255, 255, .08); }
+.quadro-tile-abrir svg { font-size: 18px; opacity: .85; }
+.quadro-tile-abrir span { margin-top: 10px; font-size: 15.5px; font-weight: 650; text-align: left; word-break: break-word; }
+.quadro-tile-nome-input { flex: 1; margin: 14px; padding: 8px 10px; color: #000; background: #fff; border: 0; border-radius: 6px; font: inherit; font-size: 15px; font-weight: 650; }
+
+.quadro-tile-menu-container { position: absolute; top: 8px; right: 8px; }
+.quadro-tile-menu-botao { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; color: #fff; background: transparent; border: 0; border-radius: 6px; cursor: pointer; opacity: .85; }
+.quadro-tile-menu-botao:hover { background: rgba(255, 255, 255, .18); opacity: 1; }
+
+.quadro-tile-novo { background: #f1f4f7; box-shadow: none; border: 1px dashed #cbd5df; }
+.quadro-tile-novo .quadro-adicionar-coluna { height: 100%; min-height: 78px; background: transparent; border: 0; }
+.quadro-tile-novo .quadro-adicionar-coluna:hover { background: #e5e9ed; }
+.quadro-tile-novo .quadro-nova-coluna-form { width: 100%; padding: 14px; background: transparent; border: 0; }
+
+/* =====================================================
    COLUNAS
 ===================================================== */
 

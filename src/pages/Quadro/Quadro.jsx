@@ -11,6 +11,8 @@ import {
   FaEllipsisH,
   FaDownload,
   FaUserCircle,
+  FaArrowLeft,
+  FaTrello,
 } from "react-icons/fa";
 
 import { supabase } from "../../services/supabase";
@@ -55,12 +57,31 @@ function iniciais(texto) {
 }
 
 export default function Quadro() {
+  // =====================================================
+  // QUADROS (lista de quadros / quadro selecionado)
+  // =====================================================
+
+  const [quadros, setQuadros] = useState([]);
+  const [quadroSelecionadoId, setQuadroSelecionadoId] = useState(null);
+  const [carregandoQuadros, setCarregandoQuadros] = useState(true);
+  const [erroQuadros, setErroQuadros] = useState("");
+
+  const [novoQuadroAberto, setNovoQuadroAberto] = useState(false);
+  const [nomeNovoQuadro, setNomeNovoQuadro] = useState("");
+  const [quadroEditandoId, setQuadroEditandoId] = useState(null);
+  const [nomeQuadroEditando, setNomeQuadroEditando] = useState("");
+  const [menuQuadroAbertoId, setMenuQuadroAbertoId] = useState(null);
+
+  // =====================================================
+  // CONTEÚDO DO QUADRO SELECIONADO (colunas / cards / perfis)
+  // =====================================================
+
   const [colunas, setColunas] = useState([]);
   const [cards, setCards] = useState([]);
   const [perfis, setPerfis] = useState([]);
   const [usuarioAtualId, setUsuarioAtualId] = useState(null);
 
-  const [carregando, setCarregando] = useState(true);
+  const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
 
   const [novaColunaAberta, setNovaColunaAberta] = useState(false);
@@ -84,26 +105,70 @@ export default function Quadro() {
   const inputAnexoRef = useRef(null);
 
   // =====================================================
-  // CARREGAR QUADRO
+  // CARREGAR LISTA DE QUADROS
   // =====================================================
 
-  const carregarQuadro = useCallback(async (mostrarCarregando = true) => {
+  const carregarQuadros = useCallback(async (mostrarCarregando = true) => {
+    if (mostrarCarregando) setCarregandoQuadros(true);
+    setErroQuadros("");
+    try {
+      const { data, error } = await supabase.from("quadros").select("*").order("ordem", { ascending: true });
+      if (error) throw error;
+      setQuadros(data || []);
+    } catch (erroCarregamento) {
+      console.error("Falha ao carregar os quadros:", erroCarregamento);
+      setErroQuadros(erroCarregamento.message || "Não foi possível carregar os quadros.");
+    } finally {
+      if (mostrarCarregando) setCarregandoQuadros(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    carregarQuadros();
+    supabase.auth.getUser().then(({ data }) => setUsuarioAtualId(data?.user?.id || null));
+  }, [carregarQuadros]);
+
+  const quadroSelecionado = useMemo(
+    () => quadros.find((q) => q.id === quadroSelecionadoId) || null,
+    [quadros, quadroSelecionadoId]
+  );
+
+  // =====================================================
+  // CARREGAR CONTEÚDO DO QUADRO SELECIONADO
+  // =====================================================
+
+  const carregarQuadroAtual = useCallback(async (mostrarCarregando = true) => {
+    if (!quadroSelecionadoId) return;
     if (mostrarCarregando) setCarregando(true);
     setErro("");
     try {
-      const [{ data: colunasData, error: erroColunas }, { data: cardsData, error: erroCards }, { data: perfisData, error: erroPerfis }] =
-        await Promise.all([
-          supabase.from("quadro_colunas").select("*").order("ordem", { ascending: true }),
-          supabase.from("quadro_cards").select("*").order("ordem", { ascending: true }),
-          supabase.from("perfis_usuarios").select("*").order("nome", { ascending: true }),
-        ]);
+      const [{ data: colunasData, error: erroColunas }, { data: perfisData, error: erroPerfis }] = await Promise.all([
+        supabase
+          .from("quadro_colunas")
+          .select("*")
+          .eq("quadro_id", quadroSelecionadoId)
+          .order("ordem", { ascending: true }),
+        supabase.from("perfis_usuarios").select("*").order("nome", { ascending: true }),
+      ]);
 
       if (erroColunas) throw erroColunas;
-      if (erroCards) throw erroCards;
       if (erroPerfis) throw erroPerfis;
 
+      const colunaIds = (colunasData || []).map((c) => c.id);
+      let cardsData = [];
+      if (colunaIds.length) {
+        const { data, error: erroCards } = await supabase
+          .from("quadro_cards")
+          .select("*")
+          .in("coluna_id", colunaIds)
+          .order("ordem", { ascending: true });
+        if (erroCards) throw erroCards;
+        cardsData = data || [];
+      }
+
       setColunas(colunasData || []);
-      setCards(cardsData || []);
+      setCards(cardsData);
       setPerfis(perfisData || []);
     } catch (erroCarregamento) {
       console.error("Falha ao carregar o quadro:", erroCarregamento);
@@ -111,36 +176,42 @@ export default function Quadro() {
     } finally {
       if (mostrarCarregando) setCarregando(false);
     }
-  }, []);
+  }, [quadroSelecionadoId]);
 
   useEffect(() => {
+    if (!quadroSelecionadoId) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    carregarQuadro();
-    supabase.auth.getUser().then(({ data }) => setUsuarioAtualId(data?.user?.id || null));
-  }, [carregarQuadro]);
+    carregarQuadroAtual();
+  }, [quadroSelecionadoId, carregarQuadroAtual]);
 
-  // Mantém o quadro atualizado quando outra pessoa mexe nele (cartões ou
-  // colunas), sem precisar recarregar a página manualmente.
+  // Mantém tudo atualizado quando outra pessoa mexe no quadro (cria/renomeia
+  // quadros, colunas ou cards), sem precisar recarregar a página manualmente.
   useEffect(() => {
     const canal = supabase
       .channel("quadro-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "quadro_cards" }, () => carregarQuadro(false))
-      .on("postgres_changes", { event: "*", schema: "public", table: "quadro_colunas" }, () => carregarQuadro(false))
+      .on("postgres_changes", { event: "*", schema: "public", table: "quadros" }, () => carregarQuadros(false))
+      .on("postgres_changes", { event: "*", schema: "public", table: "quadro_colunas" }, () => {
+        if (quadroSelecionadoId) carregarQuadroAtual(false);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "quadro_cards" }, () => {
+        if (quadroSelecionadoId) carregarQuadroAtual(false);
+      })
       .subscribe();
     return () => {
       supabase.removeChannel(canal);
     };
-  }, [carregarQuadro]);
+  }, [carregarQuadros, carregarQuadroAtual, quadroSelecionadoId]);
 
-  // Fecha o menu "..." da coluna ao clicar fora.
+  // Fecha o menu "..." do quadro ou da coluna ao clicar fora.
   useEffect(() => {
-    if (!menuColunaAbertoId) return undefined;
+    if (!menuQuadroAbertoId && !menuColunaAbertoId) return undefined;
     function aoClicarFora() {
+      setMenuQuadroAbertoId(null);
       setMenuColunaAbertoId(null);
     }
     document.addEventListener("click", aoClicarFora);
     return () => document.removeEventListener("click", aoClicarFora);
-  }, [menuColunaAbertoId]);
+  }, [menuQuadroAbertoId, menuColunaAbertoId]);
 
   const cardsPorColuna = useMemo(() => {
     const mapa = new Map();
@@ -162,18 +233,101 @@ export default function Quadro() {
   const cardAberto = useMemo(() => cards.find((c) => c.id === cardAbertoId) || null, [cards, cardAbertoId]);
 
   // =====================================================
+  // QUADROS: abrir, criar, renomear, excluir
+  // =====================================================
+
+  function abrirQuadro(quadro) {
+    setColunas([]);
+    setCards([]);
+    setErro("");
+    setQuadroSelecionadoId(quadro.id);
+  }
+
+  function voltarParaQuadros() {
+    setQuadroSelecionadoId(null);
+    setColunas([]);
+    setCards([]);
+    fecharCard();
+  }
+
+  async function criarQuadro(evento) {
+    evento.preventDefault();
+    const nome = nomeNovoQuadro.trim();
+    if (!nome) return;
+
+    const proximaOrdem = quadros.length ? Math.max(...quadros.map((q) => q.ordem)) + 1 : 1;
+    const { data, error } = await supabase.from("quadros").insert({ nome, ordem: proximaOrdem }).select().single();
+
+    if (error) {
+      console.error("Falha ao criar quadro:", error);
+      setErroQuadros("Não foi possível criar o quadro.");
+      return;
+    }
+
+    setQuadros((atuais) => [...atuais, data]);
+    setNomeNovoQuadro("");
+    setNovoQuadroAberto(false);
+  }
+
+  function iniciarEdicaoQuadro(quadro) {
+    setMenuQuadroAbertoId(null);
+    setQuadroEditandoId(quadro.id);
+    setNomeQuadroEditando(quadro.nome);
+  }
+
+  async function salvarNomeQuadro(quadroId) {
+    const nome = nomeQuadroEditando.trim();
+    setQuadroEditandoId(null);
+    if (!nome) return;
+
+    const quadroAtual = quadros.find((q) => q.id === quadroId);
+    if (quadroAtual && quadroAtual.nome === nome) return;
+
+    setQuadros((atuais) => atuais.map((q) => (q.id === quadroId ? { ...q, nome } : q)));
+    const { error } = await supabase.from("quadros").update({ nome }).eq("id", quadroId);
+    if (error) {
+      console.error("Falha ao renomear quadro:", error);
+      setErroQuadros("Não foi possível renomear o quadro.");
+      carregarQuadros(false);
+    }
+  }
+
+  async function excluirQuadro(quadro) {
+    setMenuQuadroAbertoId(null);
+    if (
+      !window.confirm(
+        `Excluir o quadro "${quadro.nome}"? Todas as colunas e cards dele serão excluídos junto, sem volta.`
+      )
+    )
+      return;
+
+    const anteriores = quadros;
+    setQuadros((atuais) => atuais.filter((q) => q.id !== quadro.id));
+
+    const { error } = await supabase.from("quadros").delete().eq("id", quadro.id);
+    if (error) {
+      console.error("Falha ao excluir quadro:", error);
+      setErroQuadros("Não foi possível excluir o quadro.");
+      setQuadros(anteriores);
+      return;
+    }
+
+    if (quadroSelecionadoId === quadro.id) voltarParaQuadros();
+  }
+
+  // =====================================================
   // COLUNAS: criar, renomear, excluir, reordenar
   // =====================================================
 
   async function criarColuna(evento) {
     evento.preventDefault();
     const nome = nomeNovaColuna.trim();
-    if (!nome) return;
+    if (!nome || !quadroSelecionadoId) return;
 
     const proximaOrdem = colunas.length ? Math.max(...colunas.map((c) => c.ordem)) + 1 : 1;
     const { data, error } = await supabase
       .from("quadro_colunas")
-      .insert({ nome, ordem: proximaOrdem })
+      .insert({ nome, ordem: proximaOrdem, quadro_id: quadroSelecionadoId })
       .select()
       .single();
 
@@ -207,7 +361,7 @@ export default function Quadro() {
     if (error) {
       console.error("Falha ao renomear coluna:", error);
       setErro("Não foi possível renomear a coluna.");
-      carregarQuadro(false);
+      carregarQuadroAtual(false);
     }
   }
 
@@ -309,7 +463,7 @@ export default function Quadro() {
     if (error) {
       console.error(`Falha ao salvar "${campo}" do card:`, error);
       setErroDetalhe("Não foi possível salvar essa alteração. Tente novamente.");
-      carregarQuadro(false);
+      carregarQuadroAtual(false);
     }
   }
 
@@ -457,7 +611,7 @@ export default function Quadro() {
     if (falhou) {
       console.error("Falha ao salvar ordem das colunas:", falhou.error);
       setErro("Não foi possível salvar a nova ordem das colunas.");
-      carregarQuadro(false);
+      carregarQuadroAtual(false);
     }
   }
 
@@ -470,7 +624,7 @@ export default function Quadro() {
     if (falhou) {
       console.error("Falha ao salvar ordem dos cards:", falhou.error);
       setErro("Não foi possível salvar essa movimentação. Atualizando o quadro...");
-      carregarQuadro(false);
+      carregarQuadroAtual(false);
     }
   }
 
@@ -521,16 +675,102 @@ export default function Quadro() {
   }
 
   // =====================================================
-  // RENDERIZAÇÃO
+  // RENDERIZAÇÃO: LISTA DE QUADROS
   // =====================================================
 
-  if (carregando) {
+  if (!quadroSelecionadoId) {
     return (
       <div className="quadro-pagina">
-        <p className="quadro-carregando">Carregando quadro...</p>
+        <header className="quadro-cabecalho">
+          <h1>Quadro</h1>
+        </header>
+
+        {erroQuadros && <p className="quadro-erro" role="alert">{erroQuadros}</p>}
+
+        {carregandoQuadros ? (
+          <p className="quadro-carregando">Carregando quadros...</p>
+        ) : (
+          <div className="quadro-lista-quadros">
+            {quadros.map((quadro) => (
+              <div key={quadro.id} className="quadro-tile">
+                {quadroEditandoId === quadro.id ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    className="quadro-tile-nome-input"
+                    value={nomeQuadroEditando}
+                    onChange={(e) => setNomeQuadroEditando(e.target.value)}
+                    onBlur={() => salvarNomeQuadro(quadro.id)}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                      if (e.key === "Escape") setQuadroEditandoId(null);
+                    }}
+                  />
+                ) : (
+                  <button type="button" className="quadro-tile-abrir" onClick={() => abrirQuadro(quadro)}>
+                    <FaTrello />
+                    <span>{quadro.nome}</span>
+                  </button>
+                )}
+
+                <div className="quadro-tile-menu-container">
+                  <button
+                    type="button"
+                    className="quadro-tile-menu-botao"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuQuadroAbertoId(menuQuadroAbertoId === quadro.id ? null : quadro.id);
+                    }}
+                    aria-label="Opções do quadro"
+                  >
+                    <FaEllipsisH />
+                  </button>
+                  {menuQuadroAbertoId === quadro.id && (
+                    <div className="quadro-coluna-menu" onClick={(e) => e.stopPropagation()}>
+                      <button type="button" onClick={() => iniciarEdicaoQuadro(quadro)}>Renomear</button>
+                      <button type="button" className="quadro-coluna-menu-excluir" onClick={() => excluirQuadro(quadro)}>
+                        <FaTrash /> Excluir quadro
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            <div className="quadro-tile quadro-tile-novo">
+              {novoQuadroAberto ? (
+                <form onSubmit={criarQuadro} className="quadro-nova-coluna-form">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Nome do quadro..."
+                    value={nomeNovoQuadro}
+                    onChange={(e) => setNomeNovoQuadro(e.target.value)}
+                    onKeyDown={(e) => e.key === "Escape" && setNovoQuadroAberto(false)}
+                  />
+                  <div className="quadro-nova-coluna-acoes">
+                    <button type="submit" className="quadro-novo-card-confirmar">Adicionar</button>
+                    <button type="button" className="quadro-novo-card-cancelar" onClick={() => setNovoQuadroAberto(false)}>
+                      <FaTimes />
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <button type="button" className="quadro-adicionar-coluna" onClick={() => setNovoQuadroAberto(true)}>
+                  <FaPlus /> Novo quadro
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
+
+  // =====================================================
+  // RENDERIZAÇÃO: QUADRO SELECIONADO (colunas e cards)
+  // =====================================================
 
   const progressoChecklist = checklistDoCard.length
     ? `${checklistDoCard.filter((i) => i.concluido).length}/${checklistDoCard.length}`
@@ -538,171 +778,178 @@ export default function Quadro() {
 
   return (
     <div className="quadro-pagina">
-      <header className="quadro-cabecalho">
-        <h1>Quadro</h1>
+      <header className="quadro-cabecalho quadro-cabecalho-com-voltar">
+        <button type="button" className="quadro-voltar-quadros" onClick={voltarParaQuadros}>
+          <FaArrowLeft /> Quadros
+        </button>
+        <h1>{quadroSelecionado?.nome || "Quadro"}</h1>
       </header>
 
       {erro && <p className="quadro-erro" role="alert">{erro}</p>}
 
-      <DragDropContext onDragEnd={aoTerminarArrastar}>
-        <Droppable droppableId="board" direction="horizontal" type="COLUNA">
-          {(providerQuadro) => (
-            <div className="quadro-colunas" ref={providerQuadro.innerRef} {...providerQuadro.droppableProps}>
-              {colunas.map((coluna, indiceColuna) => {
-                const cardsDaColuna = cardsPorColuna.get(coluna.id) || [];
-                return (
-                  <Draggable key={coluna.id} draggableId={`coluna-${coluna.id}`} index={indiceColuna}>
-                    {(providerColuna) => (
-                      <div className="quadro-coluna" ref={providerColuna.innerRef} {...providerColuna.draggableProps}>
-                        <div className="quadro-coluna-cabecalho" {...providerColuna.dragHandleProps}>
-                          {colunaEditandoId === coluna.id ? (
-                            <input
-                              type="text"
-                              autoFocus
-                              className="quadro-coluna-nome-input"
-                              value={nomeColunaEditando}
-                              onChange={(e) => setNomeColunaEditando(e.target.value)}
-                              onBlur={() => salvarNomeColuna(coluna.id)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") e.currentTarget.blur();
-                                if (e.key === "Escape") setColunaEditandoId(null);
-                              }}
-                            />
-                          ) : (
-                            <h2 onClick={() => iniciarEdicaoColuna(coluna)} title="Clique para renomear">
-                              {coluna.nome}
-                            </h2>
-                          )}
-                          <span className="quadro-coluna-contagem">{cardsDaColuna.length}</span>
-                          <div className="quadro-coluna-menu-container">
-                            <button
-                              type="button"
-                              className="quadro-coluna-menu-botao"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setMenuColunaAbertoId(menuColunaAbertoId === coluna.id ? null : coluna.id);
-                              }}
-                              aria-label="Opções da coluna"
-                            >
-                              <FaEllipsisH />
-                            </button>
-                            {menuColunaAbertoId === coluna.id && (
-                              <div className="quadro-coluna-menu" onClick={(e) => e.stopPropagation()}>
-                                <button type="button" onClick={() => iniciarEdicaoColuna(coluna)}>Renomear</button>
-                                <button type="button" className="quadro-coluna-menu-excluir" onClick={() => excluirColuna(coluna)}>
-                                  <FaTrash /> Excluir coluna
-                                </button>
-                              </div>
+      {carregando ? (
+        <p className="quadro-carregando">Carregando quadro...</p>
+      ) : (
+        <DragDropContext onDragEnd={aoTerminarArrastar}>
+          <Droppable droppableId="board" direction="horizontal" type="COLUNA">
+            {(providerQuadro) => (
+              <div className="quadro-colunas" ref={providerQuadro.innerRef} {...providerQuadro.droppableProps}>
+                {colunas.map((coluna, indiceColuna) => {
+                  const cardsDaColuna = cardsPorColuna.get(coluna.id) || [];
+                  return (
+                    <Draggable key={coluna.id} draggableId={`coluna-${coluna.id}`} index={indiceColuna}>
+                      {(providerColuna) => (
+                        <div className="quadro-coluna" ref={providerColuna.innerRef} {...providerColuna.draggableProps}>
+                          <div className="quadro-coluna-cabecalho" {...providerColuna.dragHandleProps}>
+                            {colunaEditandoId === coluna.id ? (
+                              <input
+                                type="text"
+                                autoFocus
+                                className="quadro-coluna-nome-input"
+                                value={nomeColunaEditando}
+                                onChange={(e) => setNomeColunaEditando(e.target.value)}
+                                onBlur={() => salvarNomeColuna(coluna.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") e.currentTarget.blur();
+                                  if (e.key === "Escape") setColunaEditandoId(null);
+                                }}
+                              />
+                            ) : (
+                              <h2 onClick={() => iniciarEdicaoColuna(coluna)} title="Clique para renomear">
+                                {coluna.nome}
+                              </h2>
                             )}
-                          </div>
-                        </div>
-
-                        <Droppable droppableId={`coluna-${coluna.id}`} type="CARD">
-                          {(providerCards, snapshotCards) => (
-                            <div
-                              className={"quadro-coluna-cards" + (snapshotCards.isDraggingOver ? " quadro-coluna-cards-sobre" : "")}
-                              ref={providerCards.innerRef}
-                              {...providerCards.droppableProps}
-                            >
-                              {cardsDaColuna.map((card, indiceCard) => {
-                                const responsavel = perfisPorId.get(card.responsavel_id);
-                                const atrasado = prazoEstaAtrasado(card.data_prazo, false);
-                                return (
-                                  <Draggable key={card.id} draggableId={`card-${card.id}`} index={indiceCard}>
-                                    {(providerCard, snapshotCard) => (
-                                      <div
-                                        className={"quadro-card" + (snapshotCard.isDragging ? " quadro-card-arrastando" : "")}
-                                        ref={providerCard.innerRef}
-                                        {...providerCard.draggableProps}
-                                        {...providerCard.dragHandleProps}
-                                        onClick={() => abrirCard(card)}
-                                      >
-                                        <p className="quadro-card-titulo">{card.titulo}</p>
-                                        <div className="quadro-card-rodape">
-                                          {card.data_prazo && (
-                                            <span className={"quadro-card-prazo" + (atrasado ? " quadro-card-prazo-atrasado" : "")}>
-                                              <FaRegCalendarAlt /> {formatarData(card.data_prazo)}
-                                            </span>
-                                          )}
-                                          {responsavel && (
-                                            <span className="quadro-card-responsavel" title={nomeOuEmail(responsavel)}>
-                                              {iniciais(nomeOuEmail(responsavel))}
-                                            </span>
-                                          )}
-                                        </div>
-                                      </div>
-                                    )}
-                                  </Draggable>
-                                );
-                              })}
-                              {providerCards.placeholder}
-
-                              {novoCardColunaId === coluna.id ? (
-                                <form className="quadro-novo-card-form" onSubmit={(e) => criarCard(e, coluna.id)}>
-                                  <textarea
-                                    autoFocus
-                                    rows={2}
-                                    placeholder="Título do card..."
-                                    value={tituloNovoCard}
-                                    onChange={(e) => setTituloNovoCard(e.target.value)}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter" && !e.shiftKey) {
-                                        e.preventDefault();
-                                        criarCard(e, coluna.id);
-                                      }
-                                      if (e.key === "Escape") setNovoCardColunaId(null);
-                                    }}
-                                  />
-                                  <div className="quadro-novo-card-acoes">
-                                    <button type="submit" className="quadro-novo-card-confirmar">Adicionar</button>
-                                    <button type="button" className="quadro-novo-card-cancelar" onClick={() => setNovoCardColunaId(null)}>
-                                      <FaTimes />
-                                    </button>
-                                  </div>
-                                </form>
-                              ) : (
-                                <button type="button" className="quadro-adicionar-card" onClick={() => abrirFormularioNovoCard(coluna.id)}>
-                                  <FaPlus /> Adicionar card
-                                </button>
+                            <span className="quadro-coluna-contagem">{cardsDaColuna.length}</span>
+                            <div className="quadro-coluna-menu-container">
+                              <button
+                                type="button"
+                                className="quadro-coluna-menu-botao"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMenuColunaAbertoId(menuColunaAbertoId === coluna.id ? null : coluna.id);
+                                }}
+                                aria-label="Opções da coluna"
+                              >
+                                <FaEllipsisH />
+                              </button>
+                              {menuColunaAbertoId === coluna.id && (
+                                <div className="quadro-coluna-menu" onClick={(e) => e.stopPropagation()}>
+                                  <button type="button" onClick={() => iniciarEdicaoColuna(coluna)}>Renomear</button>
+                                  <button type="button" className="quadro-coluna-menu-excluir" onClick={() => excluirColuna(coluna)}>
+                                    <FaTrash /> Excluir coluna
+                                  </button>
+                                </div>
                               )}
                             </div>
-                          )}
-                        </Droppable>
-                      </div>
-                    )}
-                  </Draggable>
-                );
-              })}
-              {providerQuadro.placeholder}
+                          </div>
 
-              <div className="quadro-nova-coluna">
-                {novaColunaAberta ? (
-                  <form onSubmit={criarColuna} className="quadro-nova-coluna-form">
-                    <input
-                      type="text"
-                      autoFocus
-                      placeholder="Nome da coluna..."
-                      value={nomeNovaColuna}
-                      onChange={(e) => setNomeNovaColuna(e.target.value)}
-                      onKeyDown={(e) => e.key === "Escape" && setNovaColunaAberta(false)}
-                    />
-                    <div className="quadro-nova-coluna-acoes">
-                      <button type="submit" className="quadro-novo-card-confirmar">Adicionar</button>
-                      <button type="button" className="quadro-novo-card-cancelar" onClick={() => setNovaColunaAberta(false)}>
-                        <FaTimes />
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <button type="button" className="quadro-adicionar-coluna" onClick={() => setNovaColunaAberta(true)}>
-                    <FaPlus /> Nova coluna
-                  </button>
-                )}
+                          <Droppable droppableId={`coluna-${coluna.id}`} type="CARD">
+                            {(providerCards, snapshotCards) => (
+                              <div
+                                className={"quadro-coluna-cards" + (snapshotCards.isDraggingOver ? " quadro-coluna-cards-sobre" : "")}
+                                ref={providerCards.innerRef}
+                                {...providerCards.droppableProps}
+                              >
+                                {cardsDaColuna.map((card, indiceCard) => {
+                                  const responsavel = perfisPorId.get(card.responsavel_id);
+                                  const atrasado = prazoEstaAtrasado(card.data_prazo, false);
+                                  return (
+                                    <Draggable key={card.id} draggableId={`card-${card.id}`} index={indiceCard}>
+                                      {(providerCard, snapshotCard) => (
+                                        <div
+                                          className={"quadro-card" + (snapshotCard.isDragging ? " quadro-card-arrastando" : "")}
+                                          ref={providerCard.innerRef}
+                                          {...providerCard.draggableProps}
+                                          {...providerCard.dragHandleProps}
+                                          onClick={() => abrirCard(card)}
+                                        >
+                                          <p className="quadro-card-titulo">{card.titulo}</p>
+                                          <div className="quadro-card-rodape">
+                                            {card.data_prazo && (
+                                              <span className={"quadro-card-prazo" + (atrasado ? " quadro-card-prazo-atrasado" : "")}>
+                                                <FaRegCalendarAlt /> {formatarData(card.data_prazo)}
+                                              </span>
+                                            )}
+                                            {responsavel && (
+                                              <span className="quadro-card-responsavel" title={nomeOuEmail(responsavel)}>
+                                                {iniciais(nomeOuEmail(responsavel))}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </Draggable>
+                                  );
+                                })}
+                                {providerCards.placeholder}
+
+                                {novoCardColunaId === coluna.id ? (
+                                  <form className="quadro-novo-card-form" onSubmit={(e) => criarCard(e, coluna.id)}>
+                                    <textarea
+                                      autoFocus
+                                      rows={2}
+                                      placeholder="Título do card..."
+                                      value={tituloNovoCard}
+                                      onChange={(e) => setTituloNovoCard(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter" && !e.shiftKey) {
+                                          e.preventDefault();
+                                          criarCard(e, coluna.id);
+                                        }
+                                        if (e.key === "Escape") setNovoCardColunaId(null);
+                                      }}
+                                    />
+                                    <div className="quadro-novo-card-acoes">
+                                      <button type="submit" className="quadro-novo-card-confirmar">Adicionar</button>
+                                      <button type="button" className="quadro-novo-card-cancelar" onClick={() => setNovoCardColunaId(null)}>
+                                        <FaTimes />
+                                      </button>
+                                    </div>
+                                  </form>
+                                ) : (
+                                  <button type="button" className="quadro-adicionar-card" onClick={() => abrirFormularioNovoCard(coluna.id)}>
+                                    <FaPlus /> Adicionar card
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </Droppable>
+                        </div>
+                      )}
+                    </Draggable>
+                  );
+                })}
+                {providerQuadro.placeholder}
+
+                <div className="quadro-nova-coluna">
+                  {novaColunaAberta ? (
+                    <form onSubmit={criarColuna} className="quadro-nova-coluna-form">
+                      <input
+                        type="text"
+                        autoFocus
+                        placeholder="Nome da coluna..."
+                        value={nomeNovaColuna}
+                        onChange={(e) => setNomeNovaColuna(e.target.value)}
+                        onKeyDown={(e) => e.key === "Escape" && setNovaColunaAberta(false)}
+                      />
+                      <div className="quadro-nova-coluna-acoes">
+                        <button type="submit" className="quadro-novo-card-confirmar">Adicionar</button>
+                        <button type="button" className="quadro-novo-card-cancelar" onClick={() => setNovaColunaAberta(false)}>
+                          <FaTimes />
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button type="button" className="quadro-adicionar-coluna" onClick={() => setNovaColunaAberta(true)}>
+                      <FaPlus /> Nova coluna
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </Droppable>
-      </DragDropContext>
+            )}
+          </Droppable>
+        </DragDropContext>
+      )}
 
       {cardAberto && (
         <div className="quadro-modal-fundo" onClick={fecharCard}>
